@@ -1284,11 +1284,14 @@ alias c='clear'
 # Account/token injection lives in the ~/.local/bin/claude wrapper; absolute paths here predate _local_bin_first and stay because they work whether or not that hook has run.
 claude() {
 	local -a mode
-	# settings.json defaults to bypassPermissions; a new session forces default mode, a resume keeps bypass.
-	case " $* " in
-		*" -r "*|*" --resume "*|*" -c "*|*" --continue "*) ;;
-		*) mode=(--permission-mode default) ;;
-	esac
+	# setup-token must stay the first argument: the wrapper lets it through without a token, and it starts no session.
+	if [ "${1:-}" != setup-token ]; then
+		# settings.json defaults to bypassPermissions; a new session forces default mode, a resume keeps bypass.
+		case " $* " in
+			*" -r "*|*" --resume "*|*" -c "*|*" --continue "*) ;;
+			*) mode=(--permission-mode default) ;;
+		esac
+	fi
 	"$HOME/.local/bin/claude" "${mode[@]}" "$@"
 }
 
