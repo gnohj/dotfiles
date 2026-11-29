@@ -2,7 +2,8 @@
 
 The DnD sketchybar widget's click action (`items/widgets/dnd-click.sh`) toggles Focus by running two macOS Shortcuts: **`FocusOn`** and **`FocusOff`**.
 
-Focus _detection_ is shortcut-free (`items/widgets/dnd.sh` reads a Control Center preference), so the widget shows correct state on any machine with no setup. Only _toggling_ needs these shortcuts — macOS has no clean CLI to set Focus.
+The widget's state comes from the cache `dnd-click.sh` writes after each toggle (`~/.cache/sketchybar/dnd_state`), since the DoNotDisturb DB is TCC-walled from sketchybar and Control Center's visibility pref is stuck since macOS 27.
+Toggling needs these shortcuts because macOS has no clean CLI to set Focus.
 
 ## To make toggling reproducible on a fresh machine
 
