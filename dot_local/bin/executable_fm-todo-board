@@ -1027,7 +1027,7 @@ def jira_items(out):
     if state.get("error"):
         out["needs"].append(new_item(
             title="Jira stopped answering the Library", badge="{{jira:blue}}", custom=True,
-            lines=[f"| {{{{{defuse(str(state['error']))}:red.}}}}",
+            lines=[f"| {{{{{outside(str(state['error']))}:red.}}}}",
                    "| If the API token expired, make a new one at id.atlassian.com, update JIRA_API_TOKEN, then run `library.py save-jira-env`."]))
     for x in state.get("items", []):
         if not str(x.get("url", "")).startswith("https://"):
@@ -1116,7 +1116,8 @@ def item_lines(it, b, section, at=0):
     chips = [] if section == "done" and not it["custom"] else it["chips"] + ([f"{{{{± {chg}:blue.}}}}"] if chg else [])
     me = f"`{task['me']}`" if task.get("me") and section != "done" else ""
     meta = join_meta([as_text(r) for r in it["refs"]] + [it["owner"], me] + chips)
-    rows = [head, "  : " + meta, *("  " + ln for ln in it["lines"]), "  : " + " ".join(buttons(actions(it, section, b)))]
+    acts = " ".join(buttons(actions(it, section, b)))
+    rows = [head, *(["  : " + meta] if meta else []), *("  " + ln for ln in it["lines"]), *(["  : " + acts] if acts else [])]
     return rows + ["  " + d for d in it["details"]]
 
 
