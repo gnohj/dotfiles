@@ -89,7 +89,6 @@
       "google-chrome@beta"
       "helium-browser"
       "microsoft-edge"
-      "zen"
 
       # Development
       "android-studio"
@@ -136,9 +135,10 @@
       "font-space-mono-nerd-font"
       "sf-symbols"
     ]
-    # Personal Macs always use the gnohj account; a work laptop gets no personal VPN.
+    # Personal Macs always use the gnohj account; a work laptop gets no personal VPN or Zen.
     ++ lib.optionals (config.system.primaryUser == "gnohj") [
       "private-internet-access"
+      "zen"
     ];
 
     # No masApps: mas needs an App Store sign-in or darwin-rebuild fails; Xcode 497799835 and Brother 1193539993 stay manual.
