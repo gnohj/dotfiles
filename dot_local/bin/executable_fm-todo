@@ -265,6 +265,8 @@ show() {
   local sid=${1%% *} anchor=${1#* } id
   if viewer_open; then cat "$VIEWER_FILE"; return; fi
   hide
+  command -v "$REXPAD" >/dev/null 2>&1 || [ -x "$HOME/.local/bin/$REXPAD" ] ||
+    { echo "fm-todo: $REXPAD is not installed; build it with rexpad-update" >&2; exit 1; }
   if [ -z "$anchor" ] || [ "$anchor" = "$1" ]; then read -r sid anchor <<<"$(fm_pane)"; fi
   [ -n "$anchor" ] || { echo "fm-todo: no firstmate Rex pane found; pass -b SESSION BLOCK" >&2; exit 1; }
   id=$(rex split -s "$sid" -b "$anchor" --focus=false --split right --ratio "$RATIO" --shell=none --label Firstmate -- "$HOME/.local/bin/fm-todo" view | awk 'END { print $NF }')
