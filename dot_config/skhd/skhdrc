@@ -16,6 +16,7 @@ cmd + rctrl - r : ~/.config/skhd/kitty-ql-quake.sh
 rctrl - escape : ~/.local/bin/mux/shared/notify-idle-clear.sh # clear stuck banners + state (uname-branched: Darwin dismisses banners, Linux clears the marker)
    # Screenshot utilities - Hyper key bindings (Ctrl + Shift + Alt + Cmd)
 hyper - x : ~/.config/skhd/screenshot-save-and-copy.sh  # Native screenshot - save to file AND copy filepath to clipboard
+hyper - r : open -g 'macshot://record'  # macshot area screen recording (same as its cmd+shift+r)
 
 # Rift window manager. Workspace index = letter - A (see ~/.config/rift/config.toml).
 
