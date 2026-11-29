@@ -721,7 +721,7 @@ options=(
   hidpi=off
   order=above
   active_color=0xff${gnohj_color03#\#}
-  inactive_color=0x33${gnohj_color09#\#}
+  inactive_color=0x99${gnohj_color09#\#}
 )
 /opt/homebrew/bin/borders "\${options[@]}"
 EOF
@@ -2534,7 +2534,7 @@ full generate_hunk_config
 if [[ "$OSTYPE" == darwin* ]]; then
   if [ "$preview_only" = 1 ]; then
     # The launchd restart is too slow per cursor move; a running borders takes new colours from a second invocation (same mapping as bordersrc).
-    pgrep -x borders >/dev/null && /opt/homebrew/bin/borders "active_color=0xff${gnohj_color03#\#}" "inactive_color=0x33${gnohj_color09#\#}" >/dev/null 2>&1 &
+    pgrep -x borders >/dev/null && /opt/homebrew/bin/borders "active_color=0xff${gnohj_color03#\#}" "inactive_color=0x99${gnohj_color09#\#}" >/dev/null 2>&1 &
   else
     generate_borders_config
   fi
