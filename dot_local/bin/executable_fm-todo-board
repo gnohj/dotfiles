@@ -146,7 +146,7 @@ class Board:
                 self.tasks.setdefault(f[0], {"id": f[0], "kind": f[1], "slug": f[2], "home": f[3], "tab": col(4),
                                              "me": col(5), "ses": col(7), "block": col(8), "host": col(9), "wt": col(10), "dirty": col(11),
                                              "unpushed": col(12), "branch": col(13)})
-                if f[3].startswith("sm-"):
+                if f[3].startswith(("sm-", "smw-")):
                     self.mates.setdefault(f[3], "")
         self.lavish, self.lavish_titles = {}, {}
         for row in filter(None, lavish_env.split("\n")):
@@ -185,8 +185,10 @@ class Board:
     def owner_of(self, key="", pr="", label=""):
         """The mate a thing belongs to: its task's home, else the mate whose domain its repo or project is, else fm."""
         task = self.tasks.get(pr) or self.tasks.get(key) or {}
-        mate = "sm-" + label.lower()
-        return task.get("home") or (mate if mate in self.mates else "fm")
+        return task.get("home") or self.mate_named(label.lower()) or "fm"
+
+    def mate_named(self, name):
+        return next((m for m in ("sm-" + name, "smw-" + name) if m in self.mates), "")
 
     def pr_for(self, key, merged=False):
         """The ticket's open PR, and with merged its newest merged one: merging can leave the ticket in TE or stakeholder review."""
@@ -411,7 +413,7 @@ def board(raw, b):
         repo = REPOS.get(project, "")
         last_repo = repo
         m = REF.search(body)
-        mate = "sm-" + project if "sm-" + project in b.mates else "fm"
+        mate = b.mate_named(project) or "fm"
         crew = next((k for k in b.tasks if k.startswith("task:") and k[5:] in body), "")
         if crew and not m:
             items = [b.block(crew, "", repo, lv, body.replace(crew[5:], "").strip(" :,-()"))]

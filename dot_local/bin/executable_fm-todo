@@ -34,7 +34,7 @@ for f in "$HOME"/.local/share/firstmate*/state/*.meta; do
   case $kind in ship|scout|secondmate) ;; *) continue ;; esac
   home=$(basename "$(dirname "$(dirname "$f")")")
   home=${home#firstmate}; home=${home#-}
-  case $home in sm-*) ;; *) home=fm ;; esac
+  case $home in sm-* | smw-*) ;; *) home=fm ;; esac
   srv=$(sed -n 's/^rex_server=//p' "$f"); ses=$(sed -n 's/^rex_session_id=//p' "$f"); win=$(sed -n 's/^rex_window_id=//p' "$f")
   tab=""
   if [ -n "$srv" ] && [ -n "$ses" ] && [ -n "$win" ] && command -v rex >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
@@ -129,7 +129,7 @@ mate_states() {
   local sid block f name host target label
   read -r sid block <<<"$(REX_BLOCK= fm_pane)"
   [ -n "${block:-}" ] && printf 'state:fm\t%s\n' "$(pane_state "" "$sid" "$block")"
-  for f in "$HOME"/.local/share/firstmate/state/sm-*.meta; do
+  for f in "$HOME"/.local/share/firstmate/state/sm-*.meta "$HOME"/.local/share/firstmate/state/smw-*.meta; do
     [ -f "$f" ] || continue
     name=$(basename "$f" .meta)
     host=$(sed -n 's/^remote_host=//p' "$f")

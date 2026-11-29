@@ -44,26 +44,26 @@ if [ ! -s "$CACHE" ] || [ "$CONFIG" -nt "$CACHE" ]; then
   fi
 fi
 
-# Secondmate homes come and go without touching entries.toml, so they are emitted past the cache rather
-# than parsed into it: "sm" plus the shortest prefix that separates them, so smi/smw stay stable.
+# Secondmate homes skip the cache since they come and go; each family (sm, smw) aliases as itself plus the shortest separating prefix, so smi/smw/smwi/smww stay stable.
 mates() {
-  local d n suffix a i clash other osuffix
-  for d in "$HOME"/.local/share/firstmate-sm-*; do
-    [ -d "$d" ] || continue
-    n="${d##*/firstmate-}"
-    suffix="${n#sm-}"
-    a="sm${suffix:0:1}"
-    for i in 1 2 3 4; do
-      a="sm${suffix:0:i}"
-      clash=""
-      for other in "$HOME"/.local/share/firstmate-sm-*; do
-        [ -d "$other" ] && [ "$other" != "$d" ] || continue
-        osuffix="${other##*/firstmate-sm-}"
-        [ "${osuffix:0:i}" = "${suffix:0:i}" ] && clash=1
+  local fam d n suffix a i clash other osuffix
+  for fam in sm smw; do
+    for d in "$HOME"/.local/share/firstmate-"$fam"-*; do
+      [ -d "$d" ] || continue
+      n="${d##*/firstmate-}"
+      suffix="${n#"$fam"-}"
+      for i in 1 2 3 4; do
+        a="$fam${suffix:0:i}"
+        clash=""
+        for other in "$HOME"/.local/share/firstmate-"$fam"-*; do
+          [ -d "$other" ] && [ "$other" != "$d" ] || continue
+          osuffix="${other##*/firstmate-"$fam"-}"
+          [ "${osuffix:0:i}" = "${suffix:0:i}" ] && clash=1
+        done
+        [ -n "$clash" ] || break
       done
-      [ -n "$clash" ] || break
+      printf '%s\t%s\t%s\n' "$a" "$n" "$d"
     done
-    printf '%s\t%s\t%s\n' "$a" "$n" "$d"
   done
 }
 
