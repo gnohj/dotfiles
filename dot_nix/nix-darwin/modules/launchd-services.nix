@@ -677,12 +677,21 @@ in
 
     # Kanata - Keyboard remapping daemon
     # Must run as root for low-level keyboard access
+    # Waits for the driver extension to be approved: kanata exits 1 without it, and launchd would respawn it every 10s.
     kanata = {
       serviceConfig = {
         ProgramArguments = [
-          "/opt/homebrew/bin/kanata"
+          "/bin/bash"
           "-c"
-          "${homeDir}/.config/kanata/macos.kbd"
+          ''
+            driver=org.pqrs.Karabiner-DriverKit-VirtualHIDDevice
+            until /usr/bin/systemextensionsctl list 2>/dev/null | /usr/bin/grep -q "$driver.*activated enabled"; do
+              [ -n "$waiting" ] || echo "kanata: waiting for $driver to be approved in System Settings > General > Login Items & Extensions > Driver Extensions" >&2
+              waiting=1
+              /bin/sleep 5
+            done
+            exec /opt/homebrew/bin/kanata -c ${homeDir}/.config/kanata/macos.kbd
+          ''
         ];
         KeepAlive = {
           Crashed = true;
