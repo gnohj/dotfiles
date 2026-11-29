@@ -476,14 +476,16 @@ git config --global core.excludesfile
 1. Open Tinycast Settings → Backup → Export
 2. Tick Settings & Shortcuts, Clipboard History, Snippets, Notes and Launcher Learning
 3. Save the file outside this repo (it holds clipboard history), e.g. iCloud Drive
+4. Open Tinycast Settings → Quicklinks → Export Quicklinks and save that file too: the Backup export has no Quicklinks category
 
 **On new machine (import)**:
 
 1. Install Tinycast (automated via Homebrew, `tinycast@beta`)
 2. Open Tinycast Settings → Backup → Import and pick the `.tinycast` file
-3. Enable Settings → Extensions, then Install New → Search extensions → Kill Process
-4. Enable Settings → Custom Commands and add "Toggle Do Not Disturb" running `~/.config/sketchybar/items/widgets/dnd-click.sh`; the `DND Raycast` shortcut does nothing without the Raycast extension's `on`/`off` input
-5. Enable Snippets again: a backup never grants keystroke listening
+3. Open Tinycast Settings → Quicklinks → Import Quicklinks and pick the quicklinks export
+4. Enable Settings → Extensions, then Install New → Search extensions → Kill Process
+5. Enable Settings → Custom Commands and add "Toggle Do Not Disturb" running `~/.config/sketchybar/items/widgets/dnd-click.sh`; the `DND Raycast` shortcut does nothing without the Raycast extension's `on`/`off` input
+6. Enable Snippets again: a backup never grants keystroke listening
 
 **Key settings**:
 
