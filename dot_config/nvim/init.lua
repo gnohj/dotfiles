@@ -1,6 +1,21 @@
 -- Style ("solid"/"transparent") defined in colorscheme-vars.sh
-vim.g.md_heading_bg = vim.env.MD_HEADING_BG
-vim.g.theme_transparent = vim.env.THEME_TRANSPARENT
+local function theme_var(name)
+  if vim.env[name] then
+    return vim.env[name]
+  end
+  local ok, lines = pcall(vim.fn.readfile, vim.fn.expand("~/.config/colorscheme/colorscheme-vars.sh"))
+  if not ok then
+    return nil
+  end
+  for _, line in ipairs(lines) do
+    local value = line:match("^%s*export%s+" .. name .. "=[\"']?([%w_-]+)")
+    if value then
+      return value
+    end
+  end
+end
+vim.g.md_heading_bg = theme_var("MD_HEADING_BG")
+vim.g.theme_transparent = theme_var("THEME_TRANSPARENT")
 
 -- Kill the startup background flash. snacks (priority 1000, lazy=false) renders
 -- its dashboard and blocks on `figlet` BEFORE the colorscheme applies its
