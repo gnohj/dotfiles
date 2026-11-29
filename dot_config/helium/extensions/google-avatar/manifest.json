@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "Google Account Avatar",
+  "version": "1.0",
+  "description": "Shows the profile picture of the Google account this profile is signed into as the toolbar icon, the way Chrome's avatar button does.",
+  "permissions": [
+    "cookies",
+    "storage",
+    "alarms",
+    "declarativeNetRequest",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://accounts.google.com/*",
+    "https://*.google.com/*",
+    "https://*.googleusercontent.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["https://*.google.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_title": "Google account", "default_popup": "popup.html" }
+}
