@@ -37,6 +37,8 @@ CONTEXT_RE = re.compile(r"(?:^|\s)@(\S+)")
 CAPTURE_SKIP = {l.strip() for l in os.environ.get("TASKS_CAPTURE_SKIP", "Groceries").split(",") if l.strip()}
 EVENT_CALENDARS = [c.strip() for c in os.environ.get("TASKS_EVENT_CALENDARS", "").split(",") if c.strip()]
 EVENT_DAYS = int(os.environ.get("TASKS_EVENT_DAYS", "14"))
+# Set but empty means no Reminders side: a Mac without personal iCloud still captures Calendar events.
+REMINDERS_ON = bool(os.environ.get("TASKS_REMINDERS_LIST", "Projects (Personal)").strip())
 
 TODO_PRI_TO_REM = {"A": 1, "B": 5, "C": 9}
 REM_PRI_TO_TODO = {1: "A", 2: "A", 3: "A", 4: "A", 5: "B", 6: "C", 7: "C", 8: "C", 9: "C"}
@@ -73,6 +75,10 @@ def helper(args, stdin=None):
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip() or "helper failed")
     return json.loads(r.stdout or "[]")
+
+
+def reminders(kind):
+    return helper([kind]) if REMINDERS_ON else []
 
 
 def slug(text):
@@ -319,7 +325,7 @@ def baseline():
     """Record what Reminders holds now without importing any of it, so an Inbox
     that predates the bridge stays where it is and only later additions flow in."""
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    fresh = {r["id"]: r for r in helper(["list"])}
+    fresh = {r["id"]: r for r in reminders("list")}
     write_json_atomic(SNAPSHOT, {"reminders": fresh, "linked": []})
     NOTICE.unlink(missing_ok=True)
     log(f"baseline: {len(fresh)} existing reminders marked seen, none linked")
@@ -328,7 +334,7 @@ def baseline():
 def sync_once(dry=False, allow_bulk=False):
     allow_bulk = allow_bulk or ALLOW_BULK.exists()
     snap = load_snapshot()
-    aliases = list_aliases(helper(["lists"]))
+    aliases = list_aliases(reminders("lists"))
     todo = [parse(l) for l in read_lines(TODO_FILE)]
     for t in todo:
         t["list"] = target_list(t["raw"], aliases)
@@ -337,7 +343,7 @@ def sync_once(dry=False, allow_bulk=False):
     prev = snap.get("reminders", {})
     linked = set(snap.get("linked", []))
 
-    live = {r["id"]: r for r in helper(["list"])}
+    live = {r["id"]: r for r in reminders("list")}
     by_rem = {t["rem"]: t for t in todo if t["rem"]}
     # A recurring reminder keeps its id forever, so each occurrence is remembered as id@due.
     occurrences = set(snap.get("occurrences", []))
@@ -349,7 +355,7 @@ def sync_once(dry=False, allow_bulk=False):
     edits = []
 
     for t in todo:
-        if t["rem"] or t["evt"] or t["completed"]:
+        if not REMINDERS_ON or t["rem"] or t["evt"] or t["completed"]:
             continue
         ref = f"create:{len(ops)}"
         op = {"op": "create", "ref": ref, "title": t["title"]}
@@ -474,7 +480,7 @@ def sync_once(dry=False, allow_bulk=False):
             helper(["apply"], stdin=json.dumps(undo))
 
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    fresh = {r["id"]: r for r in helper(["list"])}
+    fresh = {r["id"]: r for r in reminders("list")}
     for _, _, meta in missed:
         # Forgetting what was seen makes the next pass notice the same change again.
         fresh.pop(meta.get("rem"), None)
