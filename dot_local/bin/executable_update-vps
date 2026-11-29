@@ -2,8 +2,11 @@
 # update-vps [--background] - run `update` (pulls, then mise upgrade) in a throwaway Rex session on the VPS, or inline when Rex is unavailable; the Mac's `update` fires it in the background.
 set -uo pipefail
 
-host="${UPDATE_VPS_HOST:-dev-box}"
-case "$host" in '' | -*) echo "update-vps: invalid host: $host" >&2; exit 2 ;; esac
+host="${UPDATE_VPS_HOST:-$(cat "$HOME/.config/devbox-host" 2>/dev/null || true)}"
+case "$host" in
+  '') echo "update-vps: no host - ~/.config/devbox-host is missing and UPDATE_VPS_HOST is unset" >&2; exit 2 ;;
+  -*) echo "update-vps: invalid host: $host" >&2; exit 2 ;;
+esac
 log_dir="$HOME/.logs/update-vps"
 log="$log_dir/$(date +%Y-%m-%d_%H%M%S).log"
 mkdir -p "$log_dir"

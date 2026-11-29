@@ -3,7 +3,7 @@
 set -euo pipefail
 
 SELF=infinitary-account
-REMOTE_HOST="${INFINITARY_REMOTE_HOST:-dev-box}"
+REMOTE_HOST="${INFINITARY_REMOTE_HOST:-$(cat "$HOME/.config/devbox-host" 2>/dev/null || echo dev-box)}"
 STATE_DIR="$HOME/.local/state/claude"
 CURRENT_FILE="$STATE_DIR/infinitary-login"
 ACCOUNT_BIN="$HOME/.local/bin/claude-account"
