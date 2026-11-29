@@ -1,4 +1,4 @@
-"""Git status symbols and their cache for the ctrl+t session picker (rex-session-picker.sh).
+"""Git status symbols and their cache for the session picker (rex-session-picker.sh).
 
 The picker answers "what is this repo's working tree doing?" for every row it lists. Its
 warm pass fills the cache lazily, so a freshly opened picker reads symbols from disk

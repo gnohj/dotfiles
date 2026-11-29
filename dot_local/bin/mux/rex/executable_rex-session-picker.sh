@@ -1,5 +1,5 @@
 #!/bin/bash
-# rex-session-picker.sh - the ctrl+t Rex session picker, an entries.lua popup whose session calls rex-session-ctl answers on every `rex hosts` entry.
+# rex-session-picker.sh - the Rex session picker, an entries.lua popup whose session calls rex-session-ctl answers on every `rex hosts` entry.
 #
 # The cursor starts on the row you are currently in (see focus_row), not on row 1.
 #
