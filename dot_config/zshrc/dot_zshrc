@@ -260,7 +260,7 @@ update() {
       if [ ! -d "$repo/.git" ]; then
         print -P "%F{cyan}==> cloning $name%f"
         if command -v gh >/dev/null 2>&1; then
-          gh repo clone "$slug" "$repo" ||
+          env -u GH_TOKEN -u GITHUB_TOKEN gh repo clone "$slug" "$repo" ||
             { print -P "%F{red}   $name clone failed (private repo needs gh auth)%f"; failed+=("$name clone"); }
         else
           git clone "git@github.com:$slug.git" "$repo" ||
