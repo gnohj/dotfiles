@@ -8,14 +8,16 @@ NAME="${NAME:-widgets.tailscale}"
 # nf-fa-connectdevelop mesh glyph as raw UTF-8 bytes — macOS bash 3.2 has no $'\u'.
 ICON=$'\xef\x88\x8e'
 
-TS="$(command -v tailscale || echo '/Applications/Tailscale.app/Contents/MacOS/Tailscale')"
+TS=/Applications/Tailscale.app/Contents/MacOS/Tailscale
+[ -x "$TS" ] || TS="$(command -v tailscale)"
 
 if [ ! -x "$TS" ]; then
   sketchybar --set "$NAME" drawing=off
   exit 0
 fi
 
-json="$("$TS" status --json 2>/dev/null)"
+# The app binary itself, not the /usr/local/bin shim, so timeout kills the process that hangs.
+json="$(timeout 5 "$TS" status --json 2>/dev/null)"
 state="$(printf '%s' "$json" | jq -r '.BackendState // "NoState"' 2>/dev/null)"
 exit_node="$(printf '%s' "$json" | jq -r 'first(.Peer[]? | select(.ExitNode==true) | .HostName) // ""' 2>/dev/null)"
 
