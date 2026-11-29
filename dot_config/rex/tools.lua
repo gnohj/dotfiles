@@ -43,19 +43,19 @@ local function toast(source, message)
   }
 end
 
--- A .git above the cwd answers without a process; git itself is only asked when none is found.
-local function in_repo(cwd)
+-- The directory holding .git above the cwd, found without a process; git itself is only asked when none is found.
+local function repo_root(cwd)
   local dir = cwd
   while dir ~= nil and dir ~= "" do
     local f = io.open(dir .. "/.git")
     if f ~= nil then
       f:close()
-      return true
+      return dir
     end
     dir = dir:match("^(.*)/[^/]+$")
   end
   local repo = rex.exec{ "git", "-C", cwd, "rev-parse", "--git-dir" }
-  return repo ~= nil and repo.ok
+  return repo ~= nil and repo.ok and cwd or nil
 end
 
 -- A float whose program exits on its own leaves focus on some other pane.
@@ -65,34 +65,43 @@ local function return_to_pane(source, copied)
 end
 
 function M.setup()
-  -- lazygit popup, 90%, on the pane's repo.
+  -- lazygit popup, 90%, on the pane's repo. Starting lazygit stalls about 0.3s whenever it has not run in the last few seconds, so the popup is hidden, not closed: popup.yml makes q hide it, and a lazygit that does quit is restarted behind it.
   rex.action{
     name = "lazygit",
     title = "Lazygit (floating)",
     category = "Tools",
     run = function(ctx, args)
-      local marks = {}
-      local function mark(name) marks[#marks + 1] = { name, os.clock() } end
-      mark("start")
       if c.forward(ctx, "lazygit") then return end
+      if c.hide_kept_popup(ctx, "lazygit") then return end
       local cwd = c.block_cwd(ctx.block_id)
-      mark("cwd")
-      if not in_repo(cwd) then
+      local root = repo_root(cwd)
+      if root == nil then
         toast(ctx.block_id, "Not a git repo")
         return
       end
-      mark("in_repo")
-      local run = [[now() { perl -MTime::HiRes=time -e 'printf "%.3f", time'; }; t=$(now); d="$HOME/.logs/lazygit-popup"; echo "shell=$t" >> "$d/shell.log"; l="${XDG_STATE_HOME:-$HOME/.local/state}/lazygit/development.log"; n=$(wc -l < "$l" 2>/dev/null || echo 0); lazygit --debug; mkdir -p "$d" && { echo "shell=$t exit=$(now) cwd=$PWD"; tail -n +$((n + 1)) "$l" | head -n 160; } > "$d/$t.log" 2>/dev/null; "${REX_BIN_DIR:+$REX_BIN_DIR/}rex" do -s "${REX_SESSION:-$REX_BLOCK}" -b "$REX_BLOCK" popup_return source="$0" >/dev/null 2>&1]]
-      if not c.popup(ctx, 0.05, 0.05, { "/bin/sh", "-c", run, ctx.block_id }, { cwd = cwd, label = "lazygit", mark = mark }) then return end
-      local wall = rex.exec{ "perl", "-MTime::HiRes=time", "-e", 'printf "%.3f", time' }
-      local now, base = os.clock(), tonumber(wall and wall.stdout or "")
-      local f = base and io.open(c.HOME .. "/.logs/lazygit-popup/lua.log", "a")
-      if f then
-        local parts = {}
-        for _, m in ipairs(marks) do parts[#parts + 1] = string.format("%s=%.3f", m[1], base - (now - m[2])) end
-        f:write(table.concat(parts, " "), "\n")
-        f:close()
-      end
+      local run = 'c="${XDG_CONFIG_HOME:-$HOME/.config}/lazygit"; if [ -f "$c/config.yml" ] && [ -f "$c/popup.yml" ]; then set -- --use-config-file="$c/config.yml,$c/popup.yml"; else set --; fi; fast=0; while :; do s=$(date +%s); lazygit "$@" || break; if [ $(($(date +%s) - s)) -lt 1 ]; then fast=$((fast + 1)); else fast=0; fi; [ "$fast" -ge 2 ] && break; "${REX_BIN_DIR:+$REX_BIN_DIR/}rex" do -s "${REX_SESSION:-$REX_BLOCK}" -b "$REX_BLOCK" popup_hide >/dev/null 2>&1 || break; done'
+      c.kept_popup(ctx, 0.05, 0.05, { "/bin/sh", "-c", run }, { cwd = cwd, label = "lazygit", key = root })
+    end,
+  }
+
+  -- q and esc only hide the kept lazygit, so this is the way to end it.
+  rex.action{
+    name = "lazygit_close",
+    title = "Lazygit: Close for Good",
+    category = "Tools",
+    run = function(ctx, args)
+      if c.forward(ctx, "lazygit_close") then return end
+      if not c.close_kept_popup(ctx, "lazygit") then toast(ctx.block_id, "No lazygit in this tab") end
+    end,
+  }
+
+  -- The lazygit popup calls this from its q key, and again if lazygit quits, before starting it again out of sight.
+  rex.action{
+    name = "popup_hide",
+    title = "Hide Kept Popup",
+    category = "Tools",
+    run = function(ctx, args)
+      c.hide_kept_popup(ctx, nil)
     end,
   }
 
@@ -121,7 +130,7 @@ function M.setup()
     end,
   }
 
-  -- The lazygit popup calls this when lazygit quits on its own (esc, q); skipped once focus has left the popup.
+  -- A popup calls this when its program quits on its own; skipped once focus has left the popup.
   rex.action{
     name = "popup_return",
     title = "Return From Popup",

@@ -106,8 +106,9 @@ for _, a in ipairs(entry_aliases) do
   rex.bind(P .. "space>" .. a.keys, a.action)
 end
 
--- Tools: lazygit popup, yazi tab, scrollback in nvim, pluck.
+-- Tools: lazygit popup and its close, yazi tab, scrollback in nvim, pluck.
 rex.bind("ctrl+g", "lazygit")
+rex.bind(P .. "shift+g", "lazygit_close")
 rex.bind(P .. "y", "yazi_tab")
 rex.bind(P .. "d", "markdown_view")
 rex.bind(P .. "e", "scrollback_view")

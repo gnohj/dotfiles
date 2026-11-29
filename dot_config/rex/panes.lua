@@ -287,7 +287,7 @@ function M.setup()
       if window == nil then return end
       local floats = {}
       for _, layer in ipairs(window.layers or {}) do
-        if layer.kind ~= "tiled" and not c.is_popup(layer) then
+        if layer.kind ~= "tiled" and not c.has_popup_label(layer) then
           for _, b in ipairs(layer.blocks or {}) do
             if b.block_id == ctx.block_id and layer.state ~= "minimized" then
               c.fail(select(2, rex.session.set_layer_state{ session_id = ctx.session_id, layer_id = layer.layer_id, state = "minimized" }))

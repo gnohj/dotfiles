@@ -146,10 +146,14 @@ end
 M.POPUP_LABEL = "popup"
 M.POPUP_LABELS = { [M.POPUP_LABEL] = true, lazygit = true, sessions = true, ["fm-chat"] = true }
 
--- Only popups toggle closed; a pane floated with pane.float is left alone.
-function M.is_popup(layer)
+function M.has_popup_label(layer)
   local b = layer.kind ~= "tiled" and layer.blocks and layer.blocks[1]
   return b and M.POPUP_LABELS[b.label] == true
+end
+
+-- Only open popups toggle closed; a pane floated with pane.float is left alone, and so is a kept popup that is hidden.
+function M.is_popup(layer)
+  return M.has_popup_label(layer) and layer.state ~= "minimized"
 end
 
 local function close_popups(view, window)
@@ -178,34 +182,95 @@ function M.restore_popup_source(window)
   if source then rex.session.focus_block{ block_id = source } end
 end
 
+-- Centred on the whole window, as far as the box fits beside the sidebar.
+local function popup_bounds(window, block_id, side, top)
+  local rect, size = measure(window, block_id)
+  local left = math.max(0.01, side - sidebar_share(rect, size) / 2)
+  local w, h = 1 - 2 * side, 1 - 2 * top
+  return { left, top, w, h }, layer_size(rect, size, w, h)
+end
+
 function M.popup(ctx, side, top, command, opts)
   opts = opts or {}
-  local mark = opts.mark or function() end
   local view = M.windows()
-  mark("view")
   local window = M.tab_of_block(view, ctx.block_id)
   if close_popups(view, window) then
     M.restore_popup_source(window)
     return
   end
   if window ~= nil then M.write_state(popup_key(window), ctx.block_id) end
-  -- Centred on the whole window, as far as the box fits beside the sidebar.
-  mark("state")
-  local rect, size = measure(window, ctx.block_id)
-  mark("measure")
-  local left = math.max(0.01, side - sidebar_share(rect, size) / 2)
-  mark("sidebar")
-  local w, h = 1 - 2 * side, 1 - 2 * top
+  local bounds, size = popup_bounds(window, ctx.block_id, side, top)
   M.fail(select(2, rex.session.new_layer{
     window_id = window and window.window_id,
-    bounds = { left, top, w, h },
+    bounds = bounds,
     focus = true,
-    layout = rex.layout.block{ flavor = M.SHELL, label = opts.label or M.POPUP_LABEL, options = { command = command, cwd = opts.cwd, size = layer_size(rect, size, w, h) } },
+    layout = rex.layout.block{ flavor = M.SHELL, label = opts.label or M.POPUP_LABEL, options = { command = command, cwd = opts.cwd, size = size } },
   }))
-  mark("new_layer")
   refresh_window_px()
-  mark("refresh_start")
+end
+
+local function kept_layer(window, label, block_id)
+  for _, layer in ipairs(window and window.layers or {}) do
+    local b = layer.kind ~= "tiled" and layer.blocks and layer.blocks[1]
+    if b and ((label ~= nil and b.label == label) or (label == nil and b.block_id == block_id)) then return layer end
+  end
+end
+
+local function kept_key(window, label)
+  return "kept-" .. label .. "-" .. window.window_id:gsub("[^%w]", "_")
+end
+
+-- Hides a shown kept popup, found by label or as the layer holding the calling block; focus goes back only if the popup had it.
+function M.hide_kept_popup(ctx, label)
+  local window = M.tab_of_block(M.windows(), ctx.block_id)
+  local layer = kept_layer(window, label, ctx.block_id)
+  if layer == nil or layer.state == "minimized" then return false end
+  local focused = window.focused_block_id == layer.blocks[1].block_id
+  M.fail(select(2, rex.session.set_layer_state{ layer_id = layer.layer_id, state = "minimized" }))
+  if focused then M.restore_popup_source(window) end
   return true
+end
+
+-- Ends a kept popup and its program, shown or hidden.
+function M.close_kept_popup(ctx, label)
+  local window = M.tab_of_block(M.windows(), ctx.block_id)
+  local layer = kept_layer(window, label)
+  if layer == nil then return false end
+  local focused = window.focused_block_id == layer.blocks[1].block_id
+  M.fail(select(2, rex.session.close_layer{ layer_id = layer.layer_id }))
+  if focused then M.restore_popup_source(window) end
+  return true
+end
+
+-- A kept popup is hidden instead of closed, so showing it again starts no program; opts.key names what it shows, and a different key replaces it.
+function M.kept_popup(ctx, side, top, command, opts)
+  local view = M.windows()
+  local window = M.tab_of_block(view, ctx.block_id)
+  if window == nil then return end
+  if close_popups(view, window) then
+    M.restore_popup_source(window)
+    return
+  end
+  local layer = kept_layer(window, opts.label)
+  if layer ~= nil and M.read_state(kept_key(window, opts.label)) ~= opts.key then
+    rex.session.close_layer{ layer_id = layer.layer_id }
+    layer = nil
+  end
+  M.write_state(popup_key(window), ctx.block_id)
+  local bounds, size = popup_bounds(window, ctx.block_id, side, top)
+  if layer ~= nil then
+    rex.session.resize_layer{ layer_id = layer.layer_id, bounds = bounds }
+    M.fail(select(2, rex.session.set_layer_state{ layer_id = layer.layer_id, state = "normal", focus = true }))
+  else
+    M.fail(select(2, rex.session.new_layer{
+      window_id = window.window_id,
+      bounds = bounds,
+      focus = true,
+      layout = rex.layout.block{ flavor = M.SHELL, label = opts.label, options = { command = command, cwd = opts.cwd, size = size } },
+    }))
+    M.write_state(kept_key(window, opts.label), opts.key)
+  end
+  refresh_window_px()
 end
 
 -- Rex drops a select sent before the app knows the tab; unfocused, a miss leaves the server on the shown tab.

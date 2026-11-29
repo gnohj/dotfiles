@@ -1,0 +1,13 @@
+# Rex lazygit popup overlay: q and esc hide the kept popup (esc only in top-level panels), <c-c> quits and Rex restarts it.
+keybinding:
+  universal:
+    quit: <disabled>
+customCommands:
+  - key: "q"
+    description: "Hide the popup"
+    command: '"${REX_BIN_DIR:+$REX_BIN_DIR/}rex" do -s "${REX_SESSION:-$REX_BLOCK}" -b "$REX_BLOCK" popup_hide'
+    context: "global"
+  - key: "<esc>"
+    description: "Hide the popup"
+    command: '"${REX_BIN_DIR:+$REX_BIN_DIR/}rex" do -s "${REX_SESSION:-$REX_BLOCK}" -b "$REX_BLOCK" popup_hide'
+    context: "status, files, worktrees, submodules, localBranches, remotes, tags, commits, reflogCommits, stash"
