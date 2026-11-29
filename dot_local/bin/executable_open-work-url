@@ -15,7 +15,7 @@ esac
 # Only the hosts Finicky sends to the Work profile take a tab; the rest (Slack, Teams, personal) still route through Finicky.
 work_host=""
 case $url in
-  https://*.atlassian.net/* | https://github.com/iheartradio/* | https://*.iheart.com/* | https://*.$idomain/* | https://*.ts.net/* | https://*.ts.net:*) work_host=1 ;;
+  https://*.atlassian.net/* | https://github.com/iheartradio | https://github.com/iheartradio[/?#]* | https://*.iheart.com/* | https://*.$idomain/* | https://*.ts.net/* | https://*.ts.net:*) work_host=1 ;;
 esac
 
 # AppleScript names a window by its tab title; Rift's title adds " - Helium - Work", which is how a Work window is told apart.
