@@ -117,11 +117,23 @@ local function layer_size(rect, size, w, h)
   }
 end
 
+local WINDOW_PX_STATE = "window-px"
+local REFRESH_WINDOW_PX = 'mkdir -p "$0"; v=$(' .. WINDOW_PX .. [[); case "$v" in ""|*[!0-9.]*) exit 0;; esac; printf %s "$v" > "$0/$1.$$" && mv "$0/$1.$$" "$0/$1"]]
+
+-- Measured after the popup is up and read from state on the next open, so no process runs between the key and the layer.
+local function refresh_window_px()
+  rex.exec.start({ "/bin/sh", "-c", REFRESH_WINDOW_PX, M.STATE_DIR, WINDOW_PX_STATE }, { detach = true })
+end
+
 -- Sidebar width as a share of the pane area's; 0 when hidden or unknown.
 local function sidebar_share(rect, size)
   if rect == nil or size == nil or size.cell_width_px == nil then return 0 end
-  local r = rex.exec{ "/bin/sh", "-c", WINDOW_PX }
-  local window_px = tonumber(((r and r.stdout or ""):match("^(%S+)")) or "")
+  local window_px = tonumber(M.read_state(WINDOW_PX_STATE) or "")
+  if window_px == nil then
+    local r = rex.exec{ "/bin/sh", "-c", WINDOW_PX }
+    window_px = tonumber(((r and r.stdout or ""):match("^(%S+)")) or "")
+    if window_px ~= nil then M.write_state(WINDOW_PX_STATE, tostring(window_px)) end
+  end
   if window_px == nil then return 0 end
   -- Workspace.sidebarWidth belongs to another window, so the sidebar is the width the panes leave.
   local panes_px = size.columns * size.cell_width_px / rect[3]
@@ -185,6 +197,7 @@ function M.popup(ctx, side, top, command, opts)
     focus = true,
     layout = rex.layout.block{ flavor = M.SHELL, label = opts.label or M.POPUP_LABEL, options = { command = command, cwd = opts.cwd, size = layer_size(rect, size, w, h) } },
   }))
+  refresh_window_px()
 end
 
 -- Rex drops a select sent before the app knows the tab; unfocused, a miss leaves the server on the shown tab.

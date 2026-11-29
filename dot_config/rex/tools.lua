@@ -43,6 +43,21 @@ local function toast(source, message)
   }
 end
 
+-- A .git above the cwd answers without a process; git itself is only asked when none is found.
+local function in_repo(cwd)
+  local dir = cwd
+  while dir ~= nil and dir ~= "" do
+    local f = io.open(dir .. "/.git")
+    if f ~= nil then
+      f:close()
+      return true
+    end
+    dir = dir:match("^(.*)/[^/]+$")
+  end
+  local repo = rex.exec{ "git", "-C", cwd, "rev-parse", "--git-dir" }
+  return repo ~= nil and repo.ok
+end
+
 -- A float whose program exits on its own leaves focus on some other pane.
 local function return_to_pane(source, copied)
   c.fail(select(2, rex.session.focus_block{ block_id = source }))
@@ -58,8 +73,7 @@ function M.setup()
     run = function(ctx, args)
       if c.forward(ctx, "lazygit") then return end
       local cwd = c.block_cwd(ctx.block_id)
-      local repo = rex.exec{ "git", "-C", cwd, "rev-parse", "--git-dir" }
-      if repo == nil or not repo.ok then
+      if not in_repo(cwd) then
         toast(ctx.block_id, "Not a git repo")
         return
       end
