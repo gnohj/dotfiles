@@ -1,21 +1,55 @@
 #!/usr/bin/env bash
-# Rebase the local rexpad patches (branch gnohj-wrap) onto upstream and rebuild ~/.local/bin/rexpad; silent when current.
+# Rebase branch gnohj-wrap onto upstream and rebuild ~/.local/bin/rexpad, seeding the branch from ~/.local/share/rexpad/patches on a fresh clone; `capture` writes it back to chezmoi.
 set -uo pipefail
 
 repo=$HOME/Developer/rexpad
 branch=gnohj-wrap
 bin=$HOME/.local/bin/rexpad
 stamp=${XDG_STATE_HOME:-$HOME/.local/state}/rexpad/built-rev
+patches=$HOME/.local/share/rexpad/patches
+
+fail() { printf '\033[31m   rexpad-update: %s\033[0m\n' "$1" >&2; exit 1; }
+warn() { printf '\033[33m   rexpad-update: %s\033[0m\n' "$1" >&2; }
+
+series_ids() { git patch-id --stable | awk '{print $1}' | sort; }
+
+check_series() {
+  if [ "$(git format-patch --stdout origin/main..HEAD | series_ids)" != "$(cat "$patches"/*.patch 2>/dev/null | series_ids)" ]; then
+    warn "$branch differs from the stored patch series; refresh it with: rexpad-update capture"
+  fi
+}
+
+capture() {
+  [ -d "$repo/.git" ] || fail "no clone at $repo"
+  cd "$repo" || fail "cannot enter $repo"
+  git rev-parse --verify --quiet "refs/heads/$branch" >/dev/null || fail "no $branch branch to capture"
+  local base src
+  base=$(chezmoi source-path) && [ -n "$base" ] || fail "chezmoi source-path failed"
+  src="$base/dot_local/share/rexpad/patches"
+  mkdir -p "$src" || fail "cannot create $src"
+  rm -f "$src"/*.patch
+  git format-patch --quiet --no-signature -o "$src" "origin/main..$branch" || fail "format-patch failed"
+  printf '   captured %s patch(es) into %s; commit them, then chezmoi apply\n' "$(find "$src" -name '*.patch' | wc -l | tr -d ' ')" "$src"
+}
+
+[ "${1:-}" = capture ] && { capture; exit; }
 
 [ -d "$repo/.git" ] || exit 0
-fail() { printf '\033[31m   rexpad-update: %s\033[0m\n' "$1" >&2; exit 1; }
 cd "$repo" || fail "cannot enter $repo"
 
 git fetch --quiet origin || fail "fetch failed"
-[ "$(git rev-parse --abbrev-ref HEAD)" = "$branch" ] || fail "$repo is not on $branch; left untouched"
 [ -z "$(git status --porcelain)" ] || fail "$repo has uncommitted changes; left untouched"
 
+if ! git rev-parse --verify --quiet "refs/heads/$branch" >/dev/null; then
+  compgen -G "$patches/*.patch" >/dev/null || fail "no $branch branch and no patches in $patches; run chezmoi apply, or capture them on a machine that has the branch"
+  printf '\033[36m==> rexpad: create %s from upstream plus %s\033[0m\n' "$branch" "$patches"
+  git checkout --quiet -b "$branch" origin/main || fail "cannot create $branch"
+  git am --quiet "$patches"/*.patch || { git am --abort; git checkout --quiet main; git branch -D "$branch" >/dev/null; fail "patches no longer apply to upstream; re-derive them on the branch and capture"; }
+fi
+[ "$(git rev-parse --abbrev-ref HEAD)" = "$branch" ] || fail "$repo is not on $branch; left untouched"
+
 if git merge-base --is-ancestor origin/main HEAD && [ "$(cat "$stamp" 2>/dev/null)" = "$(git rev-parse HEAD)" ] && [ -x "$bin" ]; then
+  check_series
   exit 0
 fi
 
@@ -29,3 +63,4 @@ go build -o "$bin.new" . && mv -f "$bin.new" "$bin" || fail "build failed; binar
 mkdir -p "$(dirname "$stamp")"
 git rev-parse HEAD >"$stamp"
 printf '   rebuilt on upstream %s; reopen the Todo pane with: fm-todo hide && fm-todo show\n' "$(git rev-parse --short origin/main)"
+check_series
