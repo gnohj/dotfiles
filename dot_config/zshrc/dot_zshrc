@@ -1765,10 +1765,25 @@ if [[ "$SHLVL" -eq 1 && -z "$SKIP_FETCH" && -z "${ZSH_EXECUTION_STRING:-}" ]]; t
                 logo=(--logo-type kitty-direct --logo "$HOME/.config/fastfetch/images/gundamg.png" --logo-height 15 --logo-width 30 --logo-padding-top 8 --logo-padding-right 3)
                 wide=90 narrow=56
             fi
+            local variant args
             if (( cols >= wide )); then
-                fastfetch $logo
+                variant=wide args=($logo)
             elif (( cols >= narrow )); then
-                fastfetch --logo none
+                variant=narrow args=(--logo none)
+            else
+                return
+            fi
+            # Starting fastfetch stalls on a cold start, so the last render is replayed from a file and a fresh one is saved behind it for the next shell.
+            local cache=${XDG_CACHE_HOME:-$HOME/.cache}/fastfetch/render-$variant-${${TERM_PROGRAM:-$TERM}//[^[:alnum:]._-]/_} render=
+            [[ -s $cache && $cache -nt $HOME/.config/fastfetch/config.jsonc ]] && IFS= read -rd '' render < $cache
+            if [[ -n $render ]]; then
+                print -rn -- $render
+            else
+                fastfetch $args
+            fi
+            if [[ $_fetch_saved != *$variant* ]]; then
+                _fetch_saved+=" $variant"
+                ( mkdir -p ${cache:h} && fastfetch --pipe false $args > $cache.$$ 2>/dev/null < /dev/null && mv -f $cache.$$ $cache ) &!
             fi
         }
         # A resize while fastfetch runs signals fastfetch, not the shell, so redraw until the size holds still.
@@ -1791,7 +1806,7 @@ if [[ "$SHLVL" -eq 1 && -z "$SKIP_FETCH" && -z "${ZSH_EXECUTION_STRING:-}" ]]; t
         }
         _fetch_stop_redraw() {
             unfunction TRAPWINCH _fetch_render _fetch_draw _fetch_stop_redraw
-            unset _fetch_size
+            unset _fetch_size _fetch_saved
             add-zsh-hook -d preexec _fetch_stop_redraw
         }
         add-zsh-hook preexec _fetch_stop_redraw
