@@ -509,9 +509,16 @@ git config --global core.excludesfile
 
 ### Configure Homerow
 
-**Cannot be automated**: Contains license key and requires manual setup
+**Partly automated**: shortcuts and launch at login come from nix-darwin; the license and the remaining settings are manual
 
 Homerow is a keyboard navigation app that requires license activation and configuration.
+
+**Automated** (`CustomUserPreferences."com.superultra.Homerow"` in `dot_nix/nix-darwin/modules/system-settings.nix`):
+
+- **Shortcuts**:
+  - Non-search: `⌃⌥⇧⌘G`
+  - Scroll: `⌃⌥⇧⌘J`
+- **Launch at login**: Enabled
 
 **On new machine:**
 
@@ -519,26 +526,21 @@ Homerow is a keyboard navigation app that requires license activation and config
 2. Launch Homerow
 3. Enter license key when prompted
    - Store license in Bitwarden for easy retrieval: `HOMEROW_LICENSE`
-4. Configure settings:
-   - **Shortcuts**:
-     - Non-search: `⌃⌥⇧⌘G`
-     - Scroll: `⌃⌥⇧⌘J`
+4. Configure the remaining settings:
    - **Disabled apps**: Ghostty, kitty (terminals handle their own navigation)
    - **Auto-switch keyboard layout**: US
    - **Label font size**: 11
-   - **Launch at login**: Enabled
    - **Map arrow keys to scroll**: Enabled
 
 **Where settings are stored**:
 
 - `~/Library/Preferences/com.superultra.Homerow.plist`
-- Contains license key, so not suitable for version control
 
-**Why manual?**:
+**Why partly manual?**:
 
-- Contains license key that shouldn't be in git
+- License activation is done in the app
 - Requires TCC (Accessibility) permissions which can't be automated
-- Settings are app-specific and tied to license activation
+- The remaining settings have no key in the plist until changed in the app, so their key names are not yet known
 
 ---
 

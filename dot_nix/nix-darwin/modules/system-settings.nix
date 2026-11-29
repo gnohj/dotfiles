@@ -203,6 +203,14 @@ in
       "rex.server.web-client-origin-patterns" = [ "https://rex.superlogical.com" ];
     };
 
+    # Homerow click (hyper+G) and scroll (hyper+J) shortcuts; restart Homerow to pick them up
+    CustomUserPreferences."com.superultra.Homerow" = {
+      KeyboardShortcuts_clickMode = ''{"carbonKeyCode":5,"carbonModifiers":6912,"mouseButtonNumbers":[],"modifierKeyCodes":[59,56,58,55]}'';
+      KeyboardShortcuts_scrollMode = ''{"carbonKeyCode":38,"carbonModifiers":6912,"mouseButtonNumbers":[],"modifierKeyCodes":[59,56,58,55]}'';
+      "shortcuts-migrated-v1" = true;
+      "launch-at-login" = true;
+    };
+
   };
 
   # Keyboard settings
