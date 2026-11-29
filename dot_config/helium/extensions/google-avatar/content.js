@@ -1,16 +1,32 @@
 const EMAIL = /[^\s()<>]+@[^\s()<>]+\.[^\s()<>]+/;
+const SESSION_INDEX = /"SESSION_INDEX":"?(\d+)/;
 const ACCOUNT_BUTTON =
   'a[href*="accounts.google.com/SignOutOptions"][aria-label], [aria-label^="Google Account:"]';
 const GIVE_UP_MS = 30000;
 const THROTTLE_MS = 500;
 
-const report = () => {
-  const email = document
+const youtubeHint = () => {
+  for (const script of document.scripts) {
+    const match = script.textContent.match(SESSION_INDEX);
+    if (match) return match[1];
+  }
+  return null;
+};
+
+const googleHint = () =>
+  document
     .querySelector(ACCOUNT_BUTTON)
     ?.getAttribute("aria-label")
-    .match(EMAIL)?.[0];
-  if (!email) return false;
-  chrome.runtime.sendMessage({ email }).catch(() => {});
+    .match(EMAIL)?.[0] ?? null;
+
+const findHint = /(^|\.)youtube\.com$/.test(location.hostname)
+  ? youtubeHint
+  : googleHint;
+
+const report = () => {
+  const hint = findHint();
+  if (!hint) return false;
+  chrome.runtime.sendMessage({ hint }).catch(() => {});
   return true;
 };
 

@@ -13,11 +13,12 @@
   "host_permissions": [
     "https://accounts.google.com/*",
     "https://*.google.com/*",
-    "https://*.googleusercontent.com/*"
+    "https://*.googleusercontent.com/*",
+    "https://*.youtube.com/*"
   ],
   "content_scripts": [
     {
-      "matches": ["https://*.google.com/*"],
+      "matches": ["https://*.google.com/*", "https://*.youtube.com/*"],
       "js": ["content.js"],
       "run_at": "document_idle"
     }

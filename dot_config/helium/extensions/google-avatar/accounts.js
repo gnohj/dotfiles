@@ -26,13 +26,13 @@ export const fetchAccounts = async () => {
   return parseAccounts(await response.text());
 };
 
-export const isGoogleUrl = (url) => {
+export const isAccountUrl = (url) => {
   const { protocol, hostname } = new URL(url);
-  return protocol === "https:" && /(^|\.)google\.com$/.test(hostname);
+  return protocol === "https:" && /(^|\.)(google|youtube)\.com$/.test(hostname);
 };
 
 export const hintFromUrl = (url) => {
-  if (!isGoogleUrl(url)) return null;
+  if (!isAccountUrl(url)) return null;
   const { pathname, searchParams } = new URL(url);
   const authuser = searchParams.get("authuser");
   if (authuser) return authuser;

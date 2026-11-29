@@ -1,7 +1,7 @@
 import {
   fetchAccounts,
   hintFromUrl,
-  isGoogleUrl,
+  isAccountUrl,
   resolveAccount,
   sizedPhoto,
 } from "./accounts.js";
@@ -173,8 +173,8 @@ chrome.alarms.onAlarm.addListener(
 );
 chrome.runtime.onMessage.addListener((message, sender) => {
   if (message === "refresh") refresh();
-  else if (typeof message?.email === "string" && sender.tab?.id != null) {
-    setHint(sender.tab.id, message.email);
+  else if (typeof message?.hint === "string" && sender.tab?.id != null) {
+    setHint(sender.tab.id, message.hint);
   }
 });
 chrome.cookies.onChanged.addListener(({ cookie }) => {
@@ -189,7 +189,7 @@ chrome.tabs.onUpdated.addListener((tabId, { url }) => {
   if (!url) return;
   const hint = hintFromUrl(url);
   if (hint) setHint(tabId, hint);
-  else if (!isGoogleUrl(url)) setHint(tabId, null);
+  else if (!isAccountUrl(url)) setHint(tabId, null);
 });
 chrome.tabs.onActivated.addListener(render);
 chrome.tabs.onRemoved.addListener((tabId) => setHint(tabId, null));
