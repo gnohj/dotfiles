@@ -7,8 +7,8 @@ import re
 import shlex
 import subprocess
 
-KIND_MARK = {"scout": "\U0001f52d", "ship": "⛵"}
 SECONDMATE_MARK = "\U0001f6a2"
+KIND_MARK = {"scout": "\U0001f52d", "ship": "⛵", "secondmate": SECONDMATE_MARK}
 CACHE_DIR = os.path.expanduser("~/.cache/fm-rex-labels")
 TAB_NUMBER_RE = re.compile(r"^\d+\. ")
 
