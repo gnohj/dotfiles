@@ -2447,6 +2447,9 @@ selected = $tuxedo_selected
 matched = $gnohj_color05
 EOF
 
+  local tuxedo_config_file="$HOME/.config/tuxedo/config.toml"
+  grep -qE '^[[:space:]]*theme[[:space:]]*=' "$tuxedo_config_file" 2>/dev/null || echo "theme = Gnohj" >>"$tuxedo_config_file"
+
   echo "tuxedo theme updated at '$tuxedo_theme_file'."
 }
 
