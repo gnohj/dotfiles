@@ -127,20 +127,18 @@
       "upscayl" # AI image upscaler for sub-4K wallpapers
       "vlc"
 
-      # VPN & Security
-      "tailscale-app"
-
       # Fonts
       "font-sf-pro"
       "font-space-mono-nerd-font"
       "sf-symbols"
     ]
-    # Personal Macs always use the gnohj account; a work laptop gets no personal VPN or Zen.
+    # Personal Macs only (gnohj account); other Macs use App Store Tailscale 1475387142.
     ++ lib.optionals (config.system.primaryUser == "gnohj") [
       "private-internet-access"
+      "tailscale-app"
       "zen"
     ];
 
-    # No masApps: mas needs an App Store sign-in or darwin-rebuild fails; Xcode 497799835 and Brother 1193539993 stay manual.
+    # No masApps: mas needs an App Store sign-in or darwin-rebuild fails; Xcode 497799835, Brother 1193539993 and App Store Tailscale 1475387142 stay manual.
   };
 }
