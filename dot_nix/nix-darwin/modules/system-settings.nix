@@ -170,6 +170,7 @@ in
       "Workspace.showsIdleProgramsInActivity" = true;
       "Workspace.showsProgramStatusInTabs" = true;
       "Workspace.sidebarPosition" = "left";
+      "Workspace.toolbarBehavior" = "onHover";
       "Workspace.sidebarShowsActivity" = false;
       "Workspace.sidebarWidth" = 321.0;
       "Workspace.tabStyle" = "vertical";
