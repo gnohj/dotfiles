@@ -25,14 +25,10 @@ end
 -- Toggle-closing kills rex-scrollback before it can restore, so the action remembers each popup's pane.
 local scrollback_sources = {}
 
--- A float whose program exits on its own leaves focus on some other pane.
-local function return_to_pane(source, copied)
-  c.fail(select(2, rex.session.focus_block{ block_id = source }))
-  if not copied then return end
+local function toast(source, message)
   local window, bounds = c.pane_bounds(c.windows(), source)
   local size = rex.block.call(c.TERM, "size", { block_id = source })
   if bounds == nil or size == nil or size.columns == nil then return end
-  local message = "Copied to clipboard"
   local width = math.min(0.9, (#message + 8) / size.columns * bounds[3])
   local height = math.min(0.12, 1.6 / size.rows * bounds[4])
   rex.session.new_layer{
@@ -47,6 +43,12 @@ local function return_to_pane(source, copied)
   }
 end
 
+-- A float whose program exits on its own leaves focus on some other pane.
+local function return_to_pane(source, copied)
+  c.fail(select(2, rex.session.focus_block{ block_id = source }))
+  if copied then toast(source, "Copied to clipboard") end
+end
+
 function M.setup()
   -- lazygit popup, 90%, on the pane's repo.
   rex.action{
@@ -57,7 +59,10 @@ function M.setup()
       if c.forward(ctx, "lazygit") then return end
       local cwd = c.block_cwd(ctx.block_id)
       local repo = rex.exec{ "git", "-C", cwd, "rev-parse", "--git-dir" }
-      if repo == nil or not repo.ok then return end
+      if repo == nil or not repo.ok then
+        toast(ctx.block_id, "Not a git repo")
+        return
+      end
       local run = 'lazygit; "${REX_BIN_DIR:+$REX_BIN_DIR/}rex" do -s "${REX_SESSION:-$REX_BLOCK}" -b "$REX_BLOCK" popup_return source="$0" >/dev/null 2>&1'
       c.popup(ctx, 0.05, 0.05, { "/bin/sh", "-c", run, ctx.block_id }, { cwd = cwd, label = "lazygit" })
     end,
