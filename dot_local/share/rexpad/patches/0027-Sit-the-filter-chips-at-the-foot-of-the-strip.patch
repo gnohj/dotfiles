@@ -1,0 +1,60 @@
+From 1cc4c8a22a32f4f39aeee17ae88fda4865ddc8f8 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 11:50:25 -0600
+Subject: [PATCH 27/56] Sit the filter chips at the foot of the strip
+
+---
+ view.go | 12 +++++++-----
+ 1 file changed, 7 insertions(+), 5 deletions(-)
+
+diff --git a/view.go b/view.go
+index 594b7cf..237b179 100644
+--- a/view.go
++++ b/view.go
+@@ -437,6 +437,7 @@ func runView(name string, opt viewOptions) error {
+ 		tabEdges  [][2]float64 // each tab's left and right edge in points, for clicks
+ 		tabPt     float64      // points the tabs take at the top of the strip; top pinned groups follow in the same image
+ 		pinStrip  bool         // the top pinned groups are drawn into the strip, under the tabs
++		pinOff    float64      // where they start in it, in points: at its foot, so the row's rounding sits above them
+ 		tabState  []tabView
+ 	)
+ 	for i, t := range tabs {
+@@ -598,6 +599,7 @@ func runView(name string, opt viewOptions) error {
+ 				if hasTop {
+ 					tabPt, pinStrip = tabBarH+tabBarTight, true
+ 					stripRows = rowsOf(tabPt + pinPt[0])
++					pinOff = math.Max(tabPt, float64(stripRows*cellH)/scale-pinPt[0])
+ 				} else {
+ 					stripRows = rowsOf(tabPt)
+ 				}
+@@ -1095,7 +1097,7 @@ func runView(name string, opt viewOptions) error {
+ 			for i, t := range tabs {
+ 				t.refresh(i == curTab)
+ 			}
+-			key := fmt.Sprint(curTab, drawPal(), ws, stripRows, tabPt, pinStrip)
++			key := fmt.Sprint(curTab, drawPal(), ws, stripRows, tabPt, pinStrip, pinOff)
+ 			if pinStrip {
+ 				key += fmt.Sprint(pinTop.markdown(false), activeFilter, len(expanded))
+ 			}
+@@ -1111,9 +1113,9 @@ func runView(name string, opt viewOptions) error {
+ 					draw.Draw(img, img.Bounds(), image.NewUniform(r.pal.bg), image.Point{}, draw.Src)
+ 				}
+ 				draw.Draw(img, bar.Bounds(), bar, image.Point{}, draw.Over)
+-				if pinStrip && stripRows*cellH > tabPx {
+-					pins := r.Render(pinTop, widthPx, stripRows*cellH-tabPx, 0)
+-					draw.Draw(img, pins.Bounds().Add(image.Pt(0, tabPx)), pins, image.Point{}, draw.Over)
++				if offPx := int(math.Round(pinOff * scale)); pinStrip && stripRows*cellH > offPx {
++					pins := r.Render(pinTop, widthPx, stripRows*cellH-offPx, 0)
++					draw.Draw(img, pins.Bounds().Add(image.Pt(0, offPx)), pins, image.Point{}, draw.Over)
+ 				}
+ 				next := sheet{id: imgID, height: stripRows * cellH, valid: true}
+ 				imgID++
+@@ -1731,7 +1733,7 @@ func runView(name string, opt viewOptions) error {
+ 					break
+ 				}
+ 				if y := (float64(ev.click[1]-1) + 0.5) * float64(cell[1]) / scale; ev.click[1] <= stripRows && pinStrip && y >= tabPt {
+-					pinClickAt(pinTop, ev.click[0], y-tabPt, ev.alt)
++					pinClickAt(pinTop, ev.click[0], y-pinOff, ev.alt)
+ 					break
+ 				}
+ 				if ev.click[1] <= stripRows {

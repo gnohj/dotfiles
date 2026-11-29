@@ -1,0 +1,218 @@
+From dd5943a042bacba4ce9a052b83624d125bbb3e9d Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Fri, 6 Nov 2026 13:29:26 -0600
+Subject: [PATCH 14/56] Draw task blocks as padded, outlined cards with room
+ between them
+
+---
+ cursor.go |  4 ++--
+ lines.go  | 31 +++++++++++++++++++++++--------
+ spans.go  | 50 ++++++++++++++++++++++++++++++++++++++------------
+ 3 files changed, 63 insertions(+), 22 deletions(-)
+
+diff --git a/cursor.go b/cursor.go
+index 0036675..9cafcae 100644
+--- a/cursor.go
++++ b/cursor.go
+@@ -94,9 +94,9 @@ func (r *renderer) textLines(l *List, widthPts float64) []textLine {
+ 		}
+ 		for i, sl := range il.subs {
+ 			lx := tx + subIndent*float64(sl.depth)
+-			tl := textLine{base: cy + baselineOffset + float64(len(il.main)+i)*lineH, runs: r.runsOf(sl.segs, lx+subIndent), toggle: sl.toggle}
++			tl := textLine{base: cy + baselineOffset + il.subY(i), runs: r.runsOf(sl.segs, lx+subIndent), toggle: sl.toggle}
+ 			if len(sl.right) > 0 {
+-				tl.runs = append(tl.runs, r.runsOf(sl.right, right-r.segsWidth(sl.right))...)
++				tl.runs = append(tl.runs, r.runsOf(sl.right, right-sl.inset-r.segsWidth(sl.right))...)
+ 			}
+ 			out = append(out, tl)
+ 		}
+diff --git a/lines.go b/lines.go
+index 07355eb..9d8238d 100644
+--- a/lines.go
++++ b/lines.go
+@@ -70,6 +70,8 @@ type subLine struct {
+ 	open   bool
+ 	style  lineStyle
+ 	detail bool
++	dy     float64 // card spacing above this line, summed down the item
++	inset  float64 // how far a card pulls this line's right edge in
+ }
+ 
+ // itemLines is an item's wrapped text followed by its note lines.
+@@ -79,6 +81,7 @@ type itemLines struct {
+ 	subs   []subLine
+ 	toggle string // detail key when details sit directly under the item text
+ 	open   bool
++	pad    float64 // card spacing below the last line
+ }
+ 
+ // extra is how much taller than one line the item is.
+@@ -87,7 +90,12 @@ func (il itemLines) extra() float64 {
+ 	if n < 2 {
+ 		return 0
+ 	}
+-	return float64(n-1) * lineH
++	return float64(n-1)*lineH + il.pad
++}
++
++// subY is how far sub-line i's center sits below the item's first line.
++func (il itemLines) subY(i int) float64 {
++	return float64(len(il.main)+i)*lineH + il.subs[i].dy
+ }
+ 
+ var linkRE = regexp.MustCompile(`\[([^\]]+)\]\((https?://[^)\s]+)(?:\s+"([^"]*)")?\)`)
+@@ -255,6 +263,7 @@ func buildLinesWith(it *Item, expanded map[string]bool, wrap func(segs []seg, in
+ 		il.right = parseSegs(mainRight)
+ 	}
+ 	il.main = wrap(parseSegs(mainText), reserve+room(il.right))
++	carded := false
+ 	for i, nl := range notes {
+ 		text, isDetail := detailText(nl)
+ 		extra := 0
+@@ -278,8 +287,13 @@ func buildLinesWith(it *Item, expanded map[string]bool, wrap func(segs []seg, in
+ 		if style == styleMeta {
+ 			segs = asMono(segs)
+ 		}
+-		for j, line := range wrap(segs, subIndent*float64(depth+1)+room(right)) {
+-			sl := subLine{segs: line, cont: j > 0, depth: depth, style: style, detail: isDetail}
++		carded = carded || style == styleStrong
++		inset := 0.0
++		if carded {
++			inset = cardPadR
++		}
++		for j, line := range wrap(segs, subIndent*float64(depth+1)+room(right)+inset) {
++			sl := subLine{segs: line, cont: j > 0, depth: depth, style: style, detail: isDetail, inset: inset}
+ 			if j == 0 {
+ 				sl.right = right
+ 			}
+@@ -290,6 +304,7 @@ func buildLinesWith(it *Item, expanded map[string]bool, wrap func(segs []seg, in
+ 			il.subs = append(il.subs, sl)
+ 		}
+ 	}
++	il.spaceCards()
+ 	return il
+ }
+ 
+@@ -535,19 +550,19 @@ func (r *renderer) dotsAt(it *Item, il itemLines, left float64) (x, dy float64)
+ func (r *renderer) subLines(img *image.RGBA, it *Item, il itemLines, tx, right, cy float64, hit func(linkRect)) {
+ 	dim := r.noteColor(it)
+ 	for i, sl := range il.subs {
+-		base := cy + baselineOffset + float64(len(il.main)+i)*lineH
++		base := cy + baselineOffset + il.subY(i)
+ 		lx, bullet := tx+subIndent*float64(sl.depth), bullets[min(sl.depth, len(bullets)-1)]
+ 		col := r.styleColor(it, sl.style)
+ 		switch {
+ 		case sl.detail:
+-			r.quoteBlock(img, lx+bulletX, right, base)
++			r.quoteBlock(img, lx+bulletX, right-sl.inset, base)
+ 		case sl.toggle != "":
+ 			r.chevron(img, lx+bulletX+bulletCenter, base-baselineOffset, sl.open, dim)
+ 		case !sl.cont && sl.style == styleNote:
+ 			r.textFace(img, bullet, lx+bulletX, base, r.fonts.face(false, fontSize*r.scale), dim, 0)
+ 		}
+-		r.segs(img, it, sl.segs, lx+subIndent, base, right, col, hit, nil, 0)
+-		r.rightPart(img, it, sl.right, right, base, col, hit)
++		r.segs(img, it, sl.segs, lx+subIndent, base, right-sl.inset, col, hit, nil, 0)
++		r.rightPart(img, it, sl.right, right-sl.inset, base, col, hit)
+ 	}
+ }
+ 
+@@ -744,7 +759,7 @@ func (r *renderer) hits(l *List, widthPts float64, geo []rowGeo) (links []linkRe
+ 			if sl.toggle == "" {
+ 				continue
+ 			}
+-			base := cy + baselineOffset + float64(len(il.main)+j)*lineH
++			base := cy + baselineOffset + il.subY(j)
+ 			toggles = append(toggles, toggleRect{base - lineH + 4, base + 5, tx + subIndent*float64(sl.depth) + bulletX + bulletCenter, base - baselineOffset, sl.toggle})
+ 		}
+ 	}
+diff --git a/spans.go b/spans.go
+index c2dba72..68237fb 100644
+--- a/spans.go
++++ b/spans.go
+@@ -252,12 +252,37 @@ func (r *renderer) quoteBlock(img *image.RGBA, x, right, base float64) {
+ }
+ 
+ const (
+-	cardAlpha = 0.045
+-	cardInset = 2.5 // keeps neighboring cards apart
+-	cardBar   = 2.0
+-	cardRad   = 6.0
++	cardAlpha   = 0.05
++	borderAlpha = 0.16
++	cardBar     = 2.0
++	cardRad     = 8.0
++	cardPadY    = 7.0  // card edge to its first and last line
++	cardPadR    = 10.0 // card text stops this far short of the row's right edge
++	cardLead    = 4.0  // item text to its first card
++	cardSpace   = 10.0 // between neighboring cards
++	cardTail    = 4.0  // last card to the next item
+ )
+ 
++// spaceCards opens room around each "* " task block, so the cards carry padding and stand apart.
++func (il *itemLines) spaceCards() {
++	dy, seen := 0.0, false
++	for i := range il.subs {
++		sl := &il.subs[i]
++		if sl.style == styleStrong && !sl.cont {
++			if seen {
++				dy += 2*cardPadY + cardSpace
++			} else {
++				dy += cardPadY + cardLead
++			}
++			seen = true
++		}
++		sl.dy = dy
++	}
++	if seen {
++		il.pad = dy + cardPadY + cardTail
++	}
++}
++
+ // blockColor is a card's bar color: its status line's color, else its status dot's, else gray.
+ func (r *renderer) blockColor(subs []subLine) color.RGBA {
+ 	for _, sl := range subs {
+@@ -280,27 +305,28 @@ func (r *renderer) blockColor(subs []subLine) color.RGBA {
+ 	return r.pal.doneText
+ }
+ 
+-// card draws one see-through card from top to bottom with a bar in col down its left edge.
++// card draws one see-through rounded card from top to bottom, outlined, with a bar in col inside its left edge.
+ func (r *renderer) card(img *image.RGBA, x0, top, x1, bottom float64, col color.RGBA) {
+ 	if img == nil {
+ 		return
+ 	}
+-	bg := mix(r.pal.text, r.pal.bg, 1-cardAlpha)
++	bg, line := mix(r.pal.text, r.pal.bg, 1-cardAlpha), mix(r.pal.text, r.pal.bg, 1-borderAlpha)
+ 	if r.clear {
+-		bg = premul(r.pal.text, cardAlpha)
++		bg, line = premul(r.pal.text, cardAlpha), premul(r.pal.text, borderAlpha)
+ 	}
+-	top, bottom = top+cardInset, bottom-cardInset
+ 	r.fillRoundRect(img, x0, top, x1, bottom, cardRad, bg)
+-	r.fillRect(img, x0, top, x0+cardBar, bottom, col)
++	r.fillRing(img, roundRect(x0, top, x1, bottom, cardRad), roundRect(x0+1, top+1, x1-1, bottom-1, cardRad-1), line)
++	r.fillRoundRect(img, x0+3, top+cardRad-2, x0+3+cardBar, bottom-cardRad+2, cardBar/2, col)
+ }
+ 
+ // cards draws a card behind each "* " task block, or behind the whole item when its notes open with a meta line.
+ func (r *renderer) cards(img *image.RGBA, it *Item, il itemLines, left, right, cy float64) {
+-	lineTop := func(i int) float64 { return cy - lineH/2 + float64(i)*lineH }
++	lineTop := func(i int) float64 { return cy - lineH/2 + il.subY(i) }
++	lineBot := func(i int) float64 { return lineTop(i) + lineH }
+ 	start := -1
+ 	flush := func(end int) {
+ 		if start >= 0 {
+-			r.card(img, left+textX-6, lineTop(len(il.main)+start), right+4, lineTop(len(il.main)+end), r.blockColor(il.subs[start:end]))
++			r.card(img, left+textX-8, lineTop(start)-cardPadY, right-2, lineBot(end-1)+cardPadY, r.blockColor(il.subs[start:end]))
+ 		}
+ 	}
+ 	strong := false
+@@ -316,6 +342,6 @@ func (r *renderer) cards(img *image.RGBA, it *Item, il itemLines, left, right, c
+ 	}
+ 	if len(il.subs) > 0 && il.subs[0].style == styleMeta && il.subs[0].depth == 0 {
+ 		top := cy - itemPitch/2
+-		r.card(img, left-activeInset+2, top, right+4, lineTop(len(il.main)+len(il.subs))+(itemPitch-lineH)/2, r.blockColor(il.subs))
++		r.card(img, left-activeInset+2, top, right+4, lineBot(len(il.subs)-1)+(itemPitch-lineH)/2, r.blockColor(il.subs))
+ 	}
+ }

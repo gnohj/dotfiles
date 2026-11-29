@@ -1,0 +1,142 @@
+From 1efb379afe10a500aa4857cdd6c54d13da50b05b Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 16:37:08 -0600
+Subject: [PATCH 56/56] Section cards: dividers meet the walls, band corners
+ follow position
+
+---
+ cursor.go | 13 +++++++++++--
+ render.go | 25 ++++++++++++++++++++++++-
+ view.go   |  8 ++++++--
+ 3 files changed, 41 insertions(+), 5 deletions(-)
+
+diff --git a/cursor.go b/cursor.go
+index b15de19..3004e81 100644
+--- a/cursor.go
++++ b/cursor.go
+@@ -268,9 +268,18 @@ func (r *renderer) cursorBand(img *image.RGBA, top, bot, width, offset float64)
+ 		// Over an opaque sheet the band rides on top of the text, so it has to stay see-through.
+ 		fill, edge = premul(r.pal.text, 0.08), premul(r.pal.text, 0.18)
+ 	}
+-	r.fillRoundRect(img, x0, y0, x1, y1, bandRadius, fill)
++	rt, rb := bandRadius, bandRadius
++	if r.bandSquare[0] {
++		rt = 0
++	}
++	if r.bandSquare[1] {
++		rb = 0
++	}
++	p := r.path(img)
++	p.poly(roundRectTB(x0, y0, x1, y1, rt, rb))
++	p.fill(fill)
+ 	// A thin border a step brighter than the fill, like Rex's selected sidebar item.
+-	r.fillRing(img, roundRect(x0, y0, x1, y1, bandRadius), roundRect(x0+1, y0+1, x1-1, y1-1, bandRadius-1), edge)
++	r.fillRing(img, roundRectTB(x0, y0, x1, y1, rt, rb), roundRectTB(x0+1, y0+1, x1-1, y1-1, math.Max(0, rt-1), math.Max(0, rb-1)), edge)
+ }
+ 
+ // footerCard draws the bottom pinned bar's card: the footer tint, with the cursor band's radius and border, from top to bot.
+diff --git a/render.go b/render.go
+index 5ff1df9..44bd33b 100644
+--- a/render.go
++++ b/render.go
+@@ -188,6 +188,11 @@ type renderer struct {
+ 	fill color.RGBA
+ 	// inside marks the cursor band of an item the viewer stepped into: its border draws brighter.
+ 	inside bool
++	// bandSquare squares the band's top or bottom corners where it meets a divider inside its section's box.
++	bandSquare [2]bool
++	// lastRule is set while drawing the last row of a boxed section: the box's bottom edge stands in for its divider.
++	lastRule bool
++	rowsNow  []row // the rows being drawn, so a row can tell whether it ends its section
+ 	// expanded holds the detail keys the viewer has opened.
+ 	expanded map[string]bool
+ 	pop      *popover
+@@ -396,6 +401,7 @@ func (r *renderer) Render(l *List, widthPx, heightPx int, offset float64) *image
+ 
+ 	left := marginLeft
+ 	right := float64(widthPx)/s - marginRight
++	r.rowsNow = rows
+ 	for i, rw := range rows {
+ 		center, open := rw.center, 1.0
+ 		if geo != nil {
+@@ -427,6 +433,7 @@ func (r *renderer) Render(l *List, widthPx, heightPx int, offset float64) *image
+ 		draw.DrawMask(img, clip, layer, clip.Min, fade, image.Point{}, draw.Over)
+ 	}
+ 	r.sectionBoxes(img, rows, geo, left, right, offset)
++	r.rowsNow = nil
+ 	if g := r.ring; g != nil && g.alpha > 0 {
+ 		r.outline(img, left, right, g.y-offset, g.extra, g.grow, g.alpha)
+ 	}
+@@ -467,6 +474,7 @@ func (r *renderer) row(img *image.RGBA, i int, rw row, left, right, cy float64)
+ 			r.fillRect(img, left, cy+dividerOffset, right, cy+dividerOffset+1, r.pal.divider)
+ 		}
+ 	case rowItem:
++		r.lastRule = rw.group != nil && rw.group.Pin == "" && (i+1 >= len(r.rowsNow) || r.rowsNow[i+1].kind != rowItem || r.rowsNow[i+1].group != rw.group)
+ 		if rw.rule {
+ 			r.fillRect(img, left, cy-itemPitch/2, right, cy-itemPitch/2+1, r.ruleColor())
+ 		}
+@@ -537,8 +545,11 @@ func (r *renderer) item(img *image.RGBA, it *Item, left, right, cy float64, mark
+ 	}
+ 	if it.lines.lead != nil {
+ 		r.leadTag(img, *it.lines.lead, left, cy)
++		// The divider meets its section box's walls, which sit at the image's edges.
+ 		bottom := cy + itemPitch/2 + ex
+-		r.fillRect(img, left, bottom-1, right, bottom, r.ruleColor())
++		if !r.lastRule {
++			r.fillRect(img, boxEdge, bottom-1, right+marginRight-boxEdge, bottom, r.ruleColor())
++		}
+ 		r.flatText(img, it, left, right, cy, marks)
+ 		return
+ 	}
+@@ -789,6 +800,18 @@ func arc(pts [][2]float64, cx, cy, rad, a0, a1 float64) [][2]float64 {
+ 	return pts
+ }
+ 
++// roundRectTB is a rect whose top and bottom corners take their own radius; 0 makes them square.
++func roundRectTB(x0, y0, x1, y1, top, bot float64) [][2]float64 {
++	limit := math.Min(x1-x0, y1-y0) / 2
++	top, bot = math.Max(0, math.Min(top, limit)), math.Max(0, math.Min(bot, limit))
++	var pts [][2]float64
++	pts = arc(pts, x1-top, y0+top, top, -math.Pi/2, 0)
++	pts = arc(pts, x1-bot, y1-bot, bot, 0, math.Pi/2)
++	pts = arc(pts, x0+bot, y1-bot, bot, math.Pi/2, math.Pi)
++	pts = arc(pts, x0+top, y0+top, top, math.Pi, 3*math.Pi/2)
++	return pts
++}
++
+ func roundRect(x0, y0, x1, y1, rad float64) [][2]float64 {
+ 	rad = math.Max(0, math.Min(rad, math.Min(x1-x0, y1-y0)/2))
+ 	var pts [][2]float64
+diff --git a/view.go b/view.go
+index e76738c..89c950f 100644
+--- a/view.go
++++ b/view.go
+@@ -963,14 +963,18 @@ func runView(name string, opt viewOptions) error {
+ 						// A flat item lights up whole, so the band spans every line of the cursor's item.
+ 						top, bot := tl.base-baselineOffset-lineH/2-2, tl.base-baselineOffset+lineH/2+2
+ 						flat := tl.flat || strings.HasPrefix(tl.toggle, groupToggle)
++						bandSquare := [2]bool{}
+ 						if tl.flat {
+ 							// The band fills the item's row slot, divider to divider, so it lines up with its section's box.
+ 							if rws, _ := layout(list); tl.row < len(rws) {
+ 								rw := rws[tl.row]
+ 								top, bot = rw.center-itemPitch/2, rw.center+itemPitch/2+rw.extra
+-								if tl.row == 0 || rws[tl.row-1].kind != rowItem || rws[tl.row-1].group != rw.group {
++								first := tl.row == 0 || rws[tl.row-1].kind != rowItem || rws[tl.row-1].group != rw.group
++								last := tl.row+1 >= len(rws) || rws[tl.row+1].kind != rowItem || rws[tl.row+1].group != rw.group
++								if first {
+ 									top -= flatBand // the first item reaches up to the box's top edge
+ 								}
++								bandSquare = [2]bool{!first, !last}
+ 							}
+ 						}
+ 						y0, y1 := top*scale-float64(offsetPx), bot*scale-float64(offsetPx)
+@@ -981,7 +985,7 @@ func runView(name string, opt viewOptions) error {
+ 							key = fmt.Sprint(tc.line, tc.col, row, col, wc, hc, offsetPx, pal, scale, linesKey, inside)
+ 							if key != curKey || force {
+ 								img = image.NewRGBA(image.Rect(0, 0, wc*cellW, hc*cellH))
+-								rr := &renderer{fonts: fonts, scale: scale, pal: drawPal(), clear: clear, inside: inside}
++								rr := &renderer{fonts: fonts, scale: scale, pal: drawPal(), clear: clear, inside: inside, bandSquare: bandSquare}
+ 								off := (float64(r0*cellH) + float64(offsetPx)) / scale
+ 								if flat && clear {
+ 									band = image.NewRGBA(img.Bounds())

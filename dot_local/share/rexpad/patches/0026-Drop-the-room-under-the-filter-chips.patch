@@ -1,0 +1,35 @@
+From d1b55ba58a57f1036b2ebc28128f23e58aa61f78 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 11:48:09 -0600
+Subject: [PATCH 26/56] Drop the room under the filter chips
+
+---
+ tabs.go | 1 -
+ view.go | 2 +-
+ 2 files changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/tabs.go b/tabs.go
+index 0dcafad..2ed2110 100644
+--- a/tabs.go
++++ b/tabs.go
+@@ -21,7 +21,6 @@ type tab struct {
+ const (
+ 	tabBarPad   = 22.0 // gap under the divider before the list
+ 	tabBarTight = 8.0  // the gap when a pinned bar sits right under it
+-	stripBelow  = 6.0  // room under the top pinned groups, before the list
+ 	tabBarH     = 28.0
+ 	tabPadX     = 9.0
+ 	tabCountGap = 6.0 // between a tab's label and its count
+diff --git a/view.go b/view.go
+index 1ceb867..594b7cf 100644
+--- a/view.go
++++ b/view.go
+@@ -597,7 +597,7 @@ func runView(name string, opt viewOptions) error {
+ 				tabPt = tabBarH + tabBarPad
+ 				if hasTop {
+ 					tabPt, pinStrip = tabBarH+tabBarTight, true
+-					stripRows = rowsOf(tabPt + pinPt[0] + stripBelow)
++					stripRows = rowsOf(tabPt + pinPt[0])
+ 				} else {
+ 					stripRows = rowsOf(tabPt)
+ 				}

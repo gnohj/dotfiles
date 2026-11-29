@@ -1,0 +1,89 @@
+From d5ef6e4fa1f1c879cd3985fabdb5fe2df8a380d8 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 14:37:47 -0600
+Subject: [PATCH 33/56] Theme-derived row rules and a brighter themed cursor
+ band
+
+---
+ cursor.go | 20 ++++++--------------
+ render.go | 16 ++++++++++++++--
+ 2 files changed, 20 insertions(+), 16 deletions(-)
+
+diff --git a/cursor.go b/cursor.go
+index 1a738a4..22092e7 100644
+--- a/cursor.go
++++ b/cursor.go
+@@ -244,11 +244,6 @@ func wordStep(cs []cursorCell, col, d int) int {
+ 	return i
+ }
+ 
+-// cursorLineLift is how far the cursorline sits from the background: #0f1419 to #1c2632, Claude Code's gnohj-theme message band.
+-var cursorLineLift = [3]float64{13, 18, 25}
+-
+-const cursorLineAlpha = 0.16
+-
+ // cursorLine shades the cursor's whole line, like vim's cursorline, scrolled up by offset points.
+ func (r *renderer) cursorLine(img *image.RGBA, tl textLine, width, offset float64) {
+ 	top := tl.base - baselineOffset - lineH/2
+@@ -260,16 +255,13 @@ const flatBand = 6.0
+ 
+ // cursorBand tints the cursorline's band from top to bottom, in content points.
+ func (r *renderer) cursorBand(img *image.RGBA, top, bot, width, offset float64) {
+-	dir := 1.0
+-	if luminance(r.pal.bg) > 0.5 {
+-		dir = -1
+-	}
+-	ch := func(bg uint8, lift float64) uint8 {
+-		return uint8(math.Max(0, math.Min(255, float64(bg)+dir*lift/cursorLineAlpha)))
++	// The theme's own text and accent, blended, laid over the background: it follows every theme's hue and brightness.
++	share := 0.10
++	if luminance(r.pal.bg) < 0.18 {
++		share = 0.14
+ 	}
+-	bg := r.pal.bg
+-	tint := color.RGBA{ch(bg.R, cursorLineLift[0]), ch(bg.G, cursorLineLift[1]), ch(bg.B, cursorLineLift[2]), 255}
+-	r.fillRoundRect(img, marginLeft-activeInset+1, top-offset, width-marginRight+activeInset-1, bot-offset, 4, premul(tint, cursorLineAlpha))
++	tint := mix(r.pal.text, r.pal.accent, 0.5)
++	r.fillRoundRect(img, marginLeft-activeInset+1, top-offset, width-marginRight+activeInset-1, bot-offset, 4, premul(tint, share))
+ }
+ 
+ // cursorColor is the terminal's own cursor color when it reports one, else the accent.
+diff --git a/render.go b/render.go
+index b87f622..5ecbbbf 100644
+--- a/render.go
++++ b/render.go
+@@ -461,12 +461,24 @@ func (r *renderer) row(img *image.RGBA, i int, rw row, left, right, cy float64)
+ 		}
+ 	case rowItem:
+ 		if rw.rule {
+-			r.fillRect(img, left, cy-itemPitch/2, right, cy-itemPitch/2+1, r.pal.divider)
++			r.fillRect(img, left, cy-itemPitch/2, right, cy-itemPitch/2+1, r.ruleColor())
+ 		}
+ 		r.item(img, rw.item, left, right, cy, r.marks[i], r.pal.groupColor(rw.group.Color))
+ 	}
+ }
+ 
++// ruleColor is the line between flat rows: the theme's text a step stronger than the divider gray, so rows separate over a clear pane.
++func (r *renderer) ruleColor() color.RGBA {
++	share := 0.14
++	if luminance(r.pal.bg) < 0.18 {
++		share = 0.22
++	}
++	if r.clear {
++		return premul(r.pal.text, share)
++	}
++	return mix(r.pal.bg, r.pal.text, share)
++}
++
+ // flatGroup says a group's rows are flat ones, each ruled underneath.
+ func flatGroup(g *Group) bool {
+ 	for i := range g.Items {
+@@ -490,7 +502,7 @@ func (r *renderer) item(img *image.RGBA, it *Item, left, right, cy float64, mark
+ 	if it.lines.lead != nil {
+ 		r.leadTag(img, *it.lines.lead, left, cy)
+ 		bottom := cy + itemPitch/2 + ex
+-		r.fillRect(img, left, bottom-1, right, bottom, r.pal.divider)
++		r.fillRect(img, left, bottom-1, right, bottom, r.ruleColor())
+ 		r.flatText(img, it, left, right, cy, marks)
+ 		return
+ 	}

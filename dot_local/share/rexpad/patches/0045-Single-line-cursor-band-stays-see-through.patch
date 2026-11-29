@@ -1,0 +1,25 @@
+From cfdbf0b3c57917d3ee9e5442565d2df018e01f19 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 15:24:23 -0600
+Subject: [PATCH 45/56] Single-line cursor band stays see-through
+
+---
+ cursor.go | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/cursor.go b/cursor.go
+index cd3f14e..50b93fc 100644
+--- a/cursor.go
++++ b/cursor.go
+@@ -247,7 +247,10 @@ func wordStep(cs []cursorCell, col, d int) int {
+ // cursorLine shades the cursor's whole line, like vim's cursorline, scrolled up by offset points.
+ func (r *renderer) cursorLine(img *image.RGBA, tl textLine, width, offset float64) {
+ 	top := tl.base - baselineOffset - lineH/2
+-	r.cursorBand(img, top, top+lineH, width, offset)
++	// This band rides above the text, so it takes the see-through style; only the flat band under the list is solid.
++	over := *r
++	over.clear = false
++	over.cursorBand(img, top, top+lineH, width, offset)
+ }
+ 
+ // flatBand is how far a flat item's cursor band reaches past its first and last lines.

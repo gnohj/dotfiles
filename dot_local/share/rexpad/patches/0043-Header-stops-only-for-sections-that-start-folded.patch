@@ -1,0 +1,37 @@
+From 6204ac39dfc79501702f22770df46c1a940ed00c Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 15:14:29 -0600
+Subject: [PATCH 43/56] Header stops only for sections that start folded
+
+---
+ view.go | 10 +++++++---
+ 1 file changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/view.go b/view.go
+index 2636294..f03831a 100644
+--- a/view.go
++++ b/view.go
+@@ -1473,8 +1473,8 @@ func runView(name string, opt viewOptions) error {
+ 		}
+ 		return i
+ 	}
+-	// skippable is a line the cursor passes over: blank lines, and an open section's header, since only items take the cursor.
+-	// A folded header stays a stop, so Enter can still open it.
++	// skippable is a line the cursor passes over: blank lines and section headers, since only items take the cursor.
++	// The one exception is a section that starts folded ({folded}, like Done) and still is: its header is the only way in.
+ 	skippable := func(i int) bool {
+ 		if len(lines[i].runs) == 0 {
+ 			return true
+@@ -1482,7 +1482,11 @@ func runView(name string, opt viewOptions) error {
+ 		if !strings.HasPrefix(lines[i].toggle, groupToggle) {
+ 			return false
+ 		}
+-		return i+1 < len(lines) && len(lines[i+1].runs) > 0 && !strings.HasPrefix(lines[i+1].toggle, groupToggle)
++		rws, _ := layout(list)
++		if r := lines[i].row; r < len(rws) && rws[r].group != nil && rws[r].group.Folded && list.collapsed[groupKey(rws[r].group.Title)] {
++			return false
++		}
++		return true
+ 	}
+ 	// firstStop is the first line at or after i the cursor may sit on, else i.
+ 	firstStop := func(i int) int {

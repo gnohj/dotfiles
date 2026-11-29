@@ -1,0 +1,39 @@
+From 0e76fe1e4235e38447f746fd8a6a7bbacad3881b Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sat, 14 Nov 2026 16:11:37 -0600
+Subject: [PATCH 17/56] Draw tagged items flat with a lead tag column, raised
+ buttons and a whole-item cursor band
+
+---
+ spans.go | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/spans.go b/spans.go
+index 284edca..0116fd2 100644
+--- a/spans.go
++++ b/spans.go
+@@ -37,6 +37,8 @@ const (
+ 	rightGap     = 8.0 // wrapped text to the right-aligned part
+ 	quoteBar     = 2.0
+ 	quoteAlpha   = 0.07
++	buttonFace   = 0.10 // a flat item's plain button face: text over background
++	buttonEdge   = 0.24 // and its border
+ )
+ 
+ var chipRE = regexp.MustCompile(`\{\{([^{}]+)\}\}`)
+@@ -202,6 +204,15 @@ func (r *renderer) pillRad(img *image.RGBA, sg seg, x, base float64, col color.R
+ 		r.fillRoundRect(img, x0, y0, x1, y1, rad, col)
+ 		text = r.pal.bg
+ 		text.A = 255
++	} else if rad < chipHalfH && sg.color == "" {
++		// A flat item's plain button: a raised face with a faint border, its label in full text color.
++		face, edge := mix(r.pal.text, r.pal.bg, 1-buttonFace), mix(r.pal.text, r.pal.bg, 1-buttonEdge)
++		if r.clear {
++			face, edge = premul(r.pal.text, buttonFace), premul(r.pal.text, buttonEdge)
++		}
++		r.fillRoundRect(img, x0, y0, x1, y1, rad, edge)
++		r.fillRoundRect(img, x0+1, y0+1, x1-1, y1-1, rad-1, face)
++		text = r.pal.text
+ 	} else {
+ 		outer := roundRect(x0, y0, x1, y1, rad)
+ 		inner := roundRect(x0+1, y0+1, x1-1, y1-1, rad-1)

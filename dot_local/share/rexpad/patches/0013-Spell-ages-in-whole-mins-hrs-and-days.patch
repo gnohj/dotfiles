@@ -1,0 +1,74 @@
+From c0360629cd471ec492ea59622528d868b144b48e Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Fri, 6 Nov 2026 13:09:49 -0600
+Subject: [PATCH 13/56] Spell ages in whole mins, hrs and days
+
+---
+ model.go     | 16 +++++++++++-----
+ todo_test.go |  4 ++--
+ 2 files changed, 13 insertions(+), 7 deletions(-)
+
+diff --git a/model.go b/model.go
+index 1ab2d6d..71dec09 100644
+--- a/model.go
++++ b/model.go
+@@ -349,7 +349,7 @@ func (l *List) resolveAges(now time.Time) {
+ 	}
+ }
+ 
+-// groupAge is how long ago g was posted, as "now", "5m ago", "2h ago" or "3d ago"; empty without a posted time.
++// groupAge is how long ago g was posted, as ageText words; empty without a posted time.
+ func groupAge(g *Group, now time.Time) string {
+ 	if g == nil || g.At <= 0 {
+ 		return ""
+@@ -357,18 +357,24 @@ func groupAge(g *Group, now time.Time) string {
+ 	return ageText(g.At, now)
+ }
+ 
+-// ageText is how long ago the Unix time at was, as "now", "5m ago", "2h ago" or "3d ago".
++// ageText is how long ago the Unix time at was, in whole units: "now", "1 min ago", "5 mins ago", "2 hrs ago", "3 days ago".
+ func ageText(at int64, now time.Time) string {
+ 	d := now.Sub(time.Unix(at, 0))
++	unit := func(n int, name string) string {
++		if n == 1 {
++			return fmt.Sprintf("1 %s ago", name)
++		}
++		return fmt.Sprintf("%d %ss ago", n, name)
++	}
+ 	switch {
+ 	case d < time.Minute:
+ 		return "now"
+ 	case d < time.Hour:
+-		return fmt.Sprintf("%dm ago", int(d.Minutes()))
++		return unit(int(d.Minutes()), "min")
+ 	case d < 24*time.Hour:
+-		return fmt.Sprintf("%dh ago", int(d.Hours()))
++		return unit(int(d.Hours()), "hr")
+ 	}
+-	return fmt.Sprintf("%dd ago", int(d.Hours()/24))
++	return unit(int(d.Hours()/24), "day")
+ }
+ 
+ // markdown prints the list in the format parseMarkdown reads, with each
+diff --git a/todo_test.go b/todo_test.go
+index 740f55d..80843c0 100644
+--- a/todo_test.go
++++ b/todo_test.go
+@@ -1304,7 +1304,7 @@ func TestParseMarkdownGroupAt(t *testing.T) {
+ 	if g.Title != "Needs your call · 5" || g.At != 1793973000 || g.Color != "yellow" || !g.Folded {
+ 		t.Fatalf("got %+v", g)
+ 	}
+-	if got := groupAge(&g, time.Unix(1793973000+300, 0)); got != "5m ago" {
++	if got := groupAge(&g, time.Unix(1793973000+300, 0)); got != "5 mins ago" {
+ 		t.Fatalf("age %q", got)
+ 	}
+ 	if !strings.Contains(l.markdown(false), "{at:1793973000} {yellow} {folded}") {
+@@ -1322,7 +1322,7 @@ func TestResolveAgesTicksItemTokens(t *testing.T) {
+ 	}
+ 	l.resolveAges(time.Unix(1793973000+300, 0))
+ 	it := l.Groups[0].Items[0]
+-	if it.Text != "fix it · `5m\u00a0ago`" || it.Note != "| asked {{1h\u00a0ago:green.}}" {
++	if it.Text != "fix it · `5\u00a0mins\u00a0ago`" || it.Note != "| asked {{1\u00a0hr\u00a0ago:green.}}" {
+ 		t.Fatalf("got %q / %q", it.Text, it.Note)
+ 	}
+ 	if !l.hasAges() {

@@ -1,0 +1,4038 @@
+From dacbd9c5942a71f10f6fd38e792b2358a187af7a Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Wed, 4 Nov 2026 16:52:45 -0600
+Subject: [PATCH 01/56] Port the local patches onto upstream's item wrapping
+
+Folds the six fork commits (71daee0..cf07466) into one on top of 39dd01a
+"Wrap long items", and drops the fork's parallel wrap and row-height
+plumbing in favor of upstream's:
+
+- Item.lines now holds the fork's itemLines (wrapped text, note sub-lines,
+  details, chips, links) instead of byte offsets, and renderer.wrapList
+  fills it through the fork's segment wrapper (wrapItem). Its cache key
+  also covers which details are open, so opening one rewraps.
+- row.extra, ringGeo.extra and Item.extra carry every row's height; the
+  fork's row.h, row.lines, ringGeo.h, List.wrap and wrapFunc are gone.
+  rowGeo gains extra so geoHeight counts a wrapped last row.
+- lineH is the one line pitch, at the fork's 19pt.
+- upstream's wrapText, itemLines and dotsX are replaced by the segment
+  wrapper and dotsAt; the segment wrapper now breaks a word wider than a
+  line mid-word, as upstream's did, instead of cutting it with an ellipsis.
+
+Fork features carried over: notes as sub-lines (": ", "| ", "* " sigils,
+"> " details behind a chevron), {{text:color}} chips, links with confirm
+strips and dropdown popovers, emoji, {color} group rings, {folded}
+headings that fold on arrival, the vim-style key cursor, cards, lifted
+grays while unfocused, --zoom / REXPAD_ZOOM, --top, REXPAD_OPEN and the
+$FM_TASK_ID show guard. groupKey moves to lines.go.
+
+TestItemsWrap, TestFindHighlightsOnWrappedLines and TestDotsFollowTheText
+read lines through the segment wrapper instead of wrapText / itemLines /
+dotsX.
+---
+ README.md              |  17 +-
+ cursor.go              | 283 +++++++++++++++
+ dots.go                |   7 -
+ emoji.go               | 177 +++++++++
+ find.go                |  12 +-
+ fonts.go               |  72 +++-
+ keys.go                |   8 +
+ lines.go               | 787 +++++++++++++++++++++++++++++++++++++++++
+ lines_test.go          | 188 ++++++++++
+ main.go                |  40 ++-
+ model.go               |  68 +++-
+ pane.go                |   8 +-
+ popover.go             | 300 ++++++++++++++++
+ render.go              |  75 ++--
+ skills/rexpad/SKILL.md |   3 +
+ spans.go               | 310 ++++++++++++++++
+ spans_test.go          | 237 +++++++++++++
+ todo_test.go           |  76 +++-
+ view.go                | 459 ++++++++++++++++++++++--
+ wrap.go                |  76 +---
+ 20 files changed, 3016 insertions(+), 187 deletions(-)
+ create mode 100644 cursor.go
+ create mode 100644 emoji.go
+ create mode 100644 lines.go
+ create mode 100644 lines_test.go
+ create mode 100644 popover.go
+ create mode 100644 spans.go
+ create mode 100644 spans_test.go
+
+diff --git a/README.md b/README.md
+index e4e7d0a..8de885a 100644
+--- a/README.md
++++ b/README.md
+@@ -110,6 +110,7 @@ the trackpad or mouse wheel over the pane, or click into it and use the keys:
+ | `g` / `G`, Home / End | top / bottom |
+ | `f` | follow the active item again (also happens when the agent starts a new item) |
+ | `/`, Ctrl-F | find |
++| click / Ctrl+click | open a link / open or close a detail |
+ | `q` | close the viewer |
+ 
+ ### Finding
+@@ -154,12 +155,24 @@ rexpad done 4
+ ### The checklist format
+ 
+ ```markdown
+-# Group title
++# Group title {yellow}
+ - [ ] pending item
+ - [~] active item (working on it now; [>] and [/] work too)
+ - [x] done item
++  An indented line under an item is its note, shown under it.
++  - A leading "- " nests a note line one level deeper.
++  > An indented "> " line is a detail, hidden behind a chevron.
+ ```
+ 
++Long items wrap. Note lines can hold Markdown links, which open on click
++(through `$REXPAD_OPEN` when set), and `backticked` text, drawn small and
++italic. A heading ending in an ANSI color name (`{red}` to `{cyan}`) draws
++its ring in the terminal's color, and keeps it before anything is under way.
++
++A detail hangs under the closest top-level note line above it, or under the
++item itself. Click its chevron, or Ctrl+click (or right-click) anywhere on
++that line, to open or close it.
++
+ Each `# Group` gets a progress ring that fills as its items are done, with
+ the active item counting half. `rexpad get` prints the list back with each
+ item's ID as `{#ID}`, and `rexpad set --json` takes the same list as JSON.
+@@ -187,7 +200,7 @@ Changing items
+   done [ID...]                   check items off (no ID: the active item)
+   next                           finish the active item, start the next one
+   undo ID...                     mark pending again
+-  edit ID TEXT / rm ID...
++  edit ID TEXT / note ID [TEXT] / rm ID...
+   progress GROUP PCT|auto        pin a group's ring, or go back to counting items
+ 
+ Agent skill
+diff --git a/cursor.go b/cursor.go
+new file mode 100644
+index 0000000..0036675
+--- /dev/null
++++ b/cursor.go
+@@ -0,0 +1,283 @@
++package main
++
++import (
++	"image"
++	"image/color"
++	"math"
++	"regexp"
++	"strings"
++	"unicode"
++	"unicode/utf8"
++
++	"golang.org/x/image/font"
++)
++
++// textRun is one drawn span of a visual line, in content points.
++type textRun struct {
++	text       string
++	x, w       float64
++	face       fontFaceKind
++	atom       bool // a pill: one cursor cell
++	url, title string
++}
++
++// textLine is one visual line the cursor can sit on: a heading, an item line or a note line.
++type textLine struct {
++	base   float64
++	runs   []textRun
++	toggle string
++	row    int // the layout row it belongs to
++}
++
++// cursorCell is one cursor stop: a character, or a whole pill.
++type cursorCell struct {
++	x, w float64
++	run  int
++	r    rune
++}
++
++const faceBold fontFaceKind = 100
++
++// groupToggle prefixes a heading line's toggle key: Enter on it folds the group.
++const groupToggle = "group\x00"
++
++func (r *renderer) kindFace(k fontFaceKind) font.Face {
++	switch k {
++	case faceBold:
++		return r.fonts.face(true, fontSize*r.scale)
++	case faceMono:
++		return r.fonts.monoFace(monoFontSize * r.scale)
++	case faceMeta:
++		return r.fonts.italicFace(metaFontSize * r.scale)
++	case faceChip:
++		return r.fonts.face(false, chipFontSize*r.scale)
++	}
++	return r.fonts.face(false, fontSize*r.scale)
++}
++
++func (r *renderer) runsOf(segs []seg, x float64) []textRun {
++	var out []textRun
++	for _, sg := range segs {
++		w := r.segWidth(sg)
++		out = append(out, textRun{text: sg.text, x: x, w: w, face: r.segFace(sg), atom: sg.chip == chipOutline || sg.chip == chipFill, url: sg.url, title: sg.title})
++		x += w
++	}
++	return out
++}
++
++// textLines lays out every visual line of l in a view widthPts wide, matching what Render draws.
++func (r *renderer) textLines(l *List, widthPts float64) []textLine {
++	rows, _ := layout(l)
++	left, right := marginLeft, widthPts-marginRight
++	tx := left + textX
++	var out []textLine
++	for ri, rw := range rows {
++		cy := rw.center
++		first := len(out)
++		if rw.kind == rowHeader {
++			edge := left + iconCenterX - iconRadius
++			x := edge + 0.25 + r.iconShow(rw.group)*(left+titleX-edge-0.25)
++			w := r.measure(r.kindFace(faceBold), rw.group.Title, tracking*fontSize*r.scale) / r.scale
++			out = append(out, textLine{base: cy + baselineOffset, runs: []textRun{{text: rw.group.Title, x: x, w: w, face: faceBold}}, toggle: groupToggle + groupKey(rw.group.Title), row: ri})
++			continue
++		}
++		il := rw.item.lines
++		for i, ln := range il.main {
++			tl := textLine{base: cy + baselineOffset + float64(i)*lineH, runs: r.runsOf(ln, tx)}
++			if i == 0 && len(il.right) > 0 {
++				tl.runs = append(tl.runs, r.runsOf(il.right, right-r.segsWidth(il.right))...)
++			}
++			if i == len(il.main)-1 {
++				tl.toggle = il.toggle
++			}
++			out = append(out, tl)
++		}
++		for i, sl := range il.subs {
++			lx := tx + subIndent*float64(sl.depth)
++			tl := textLine{base: cy + baselineOffset + float64(len(il.main)+i)*lineH, runs: r.runsOf(sl.segs, lx+subIndent), toggle: sl.toggle}
++			if len(sl.right) > 0 {
++				tl.runs = append(tl.runs, r.runsOf(sl.right, right-r.segsWidth(sl.right))...)
++			}
++			out = append(out, tl)
++		}
++		for i := first; i < len(out); i++ {
++			out[i].row = ri
++		}
++	}
++	return out
++}
++
++// hotkeyRe reads a link title's leading "[k]", the key that fires the link on the cursor's item.
++var hotkeyRe = regexp.MustCompile(`^\[(.)\]\s*`)
++
++// splitHotkey cuts a link title into its hotkey and the rest, which is the confirm prompt or menu.
++func splitHotkey(title string) (rune, string) {
++	if m := hotkeyRe.FindStringSubmatch(title); m != nil {
++		r, _ := utf8.DecodeRuneInString(m[1])
++		return r, title[len(m[0]):]
++	}
++	return 0, title
++}
++
++// hotkeyRun finds the link bound to key for the item block at line i: back to its name line, else the first one below in the same item.
++func hotkeyRun(ls []textLine, i int, key rune) (textRun, bool) {
++	find := func(l textLine) (textRun, bool) {
++		for _, run := range l.runs {
++			if k, _ := splitHotkey(run.title); k == key && run.url != "" {
++				return run, true
++			}
++		}
++		return textRun{}, false
++	}
++	for j := i; j >= 0 && ls[j].row == ls[i].row; j-- {
++		if run, ok := find(ls[j]); ok {
++			return run, true
++		}
++	}
++	for j := i + 1; j < len(ls) && ls[j].row == ls[i].row; j++ {
++		if run, ok := find(ls[j]); ok {
++			return run, true
++		}
++	}
++	return textRun{}, false
++}
++
++// cells splits a line into cursor stops, skipping spaces between runs that hold nothing.
++func (r *renderer) cells(tl textLine) []cursorCell {
++	var out []cursorCell
++	track := tracking * fontSize * r.scale
++	for i, run := range tl.runs {
++		if run.atom {
++			out = append(out, cursorCell{run.x, run.w, i, 0})
++			continue
++		}
++		face, x := r.kindFace(run.face), run.x
++		for _, c := range run.text {
++			w := r.measure(face, string(c), track) / r.scale
++			if c != variationSelector16 {
++				out = append(out, cursorCell{x, w, i, c})
++			}
++			x += w
++		}
++	}
++	return out
++}
++
++// textCursor is where the key cursor sits: a visual line and a cell, plus the x it wants to keep across lines.
++type textCursor struct {
++	line, col int
++	want      float64
++	on        bool
++}
++
++// nearestCol is the cell under x, or the closest one.
++func nearestCol(cs []cursorCell, x float64) int {
++	best, dist := 0, math.Inf(1)
++	for i, c := range cs {
++		if x >= c.x && x < c.x+c.w {
++			return i
++		}
++		if d := math.Abs(c.x + c.w/2 - x); d < dist {
++			best, dist = i, d
++		}
++	}
++	return best
++}
++
++// lineAt is the visual line nearest content height y.
++func lineAt(ls []textLine, y float64) int {
++	best, dist := 0, math.Inf(1)
++	for i, l := range ls {
++		if d := math.Abs(l.base - baselineOffset - y); d < dist {
++			best, dist = i, d
++		}
++	}
++	return best
++}
++
++func isWord(c cursorCell) bool {
++	return c.r == 0 || unicode.IsLetter(c.r) || unicode.IsDigit(c.r) || c.r == '_' || c.r == '-'
++}
++
++// wordStep finds the next (d > 0) or previous word start in cs from col, or -1.
++func wordStep(cs []cursorCell, col, d int) int {
++	if d > 0 {
++		i := col
++		for i < len(cs) && isWord(cs[i]) {
++			i++
++		}
++		for i < len(cs) && !isWord(cs[i]) {
++			i++
++		}
++		if i >= len(cs) {
++			return -1
++		}
++		return i
++	}
++	i := col - 1
++	for i >= 0 && !isWord(cs[i]) {
++		i--
++	}
++	if i < 0 {
++		return -1
++	}
++	for i > 0 && isWord(cs[i-1]) {
++		i--
++	}
++	return i
++}
++
++// cursorLineLift is how far the cursorline sits from the background: #0f1419 to #1c2632, Claude Code's gnohj-theme message band.
++var cursorLineLift = [3]float64{13, 18, 25}
++
++const cursorLineAlpha = 0.16
++
++// cursorLine shades the cursor's whole line, like vim's cursorline, scrolled up by offset points.
++func (r *renderer) cursorLine(img *image.RGBA, tl textLine, width, offset float64) {
++	dir := 1.0
++	if luminance(r.pal.bg) > 0.5 {
++		dir = -1
++	}
++	ch := func(bg uint8, lift float64) uint8 {
++		return uint8(math.Max(0, math.Min(255, float64(bg)+dir*lift/cursorLineAlpha)))
++	}
++	bg := r.pal.bg
++	tint := color.RGBA{ch(bg.R, cursorLineLift[0]), ch(bg.G, cursorLineLift[1]), ch(bg.B, cursorLineLift[2]), 255}
++	top := tl.base - baselineOffset - lineH/2 - offset
++	r.fillRoundRect(img, marginLeft-activeInset+1, top, width-marginRight+activeInset-1, top+lineH, 4, premul(tint, cursorLineAlpha))
++}
++
++// cursorColor is the terminal's own cursor color when it reports one, else the accent.
++func (r *renderer) cursorColor() color.RGBA {
++	if r.pal.cursor.A != 0 {
++		return r.pal.cursor
++	}
++	return r.pal.accent
++}
++
++// cursorBlock draws a vim block cursor on the cell, the character inverse on it; a pill gets an outline instead.
++func (r *renderer) cursorBlock(img *image.RGBA, tl textLine, c cursorCell, offset float64) {
++	top := tl.base - baselineOffset - lineH/2 + 1 - offset
++	run := tl.runs[c.run]
++	if run.atom {
++		const pad, stroke = 2.0, 1.5
++		cy := tl.base - baselineOffset - offset
++		x0, y0, x1, y1 := c.x+chipGap/2-pad, cy-chipHalfH-pad, c.x+c.w-chipGap/2+pad, cy+chipHalfH+pad
++		rad := (y1 - y0) / 2
++		r.fillRing(img, roundRect(x0, y0, x1, y1, rad), roundRect(x0+stroke, y0+stroke, x1-stroke, y1-stroke, rad-stroke), r.cursorColor())
++		return
++	}
++	w := math.Max(c.w, 4)
++	r.fillRect(img, c.x, top, c.x+w, top+lineH-2, r.cursorColor())
++	if c.r != 0 && !unicode.IsSpace(c.r) {
++		ink := r.pal.bg
++		ink.A = 255
++		r.textFace(img, string(c.r), c.x, tl.base-offset, r.kindFace(run.face), ink, 0)
++	}
++}
++
++// reservedKeys are the viewer's own keys; a link's hotkey never shadows them.
++const reservedKeys = "hjklwbdugGqnNfr0$^/ "
++
++// hotkeyFor says whether key is free for links to claim.
++func hotkeyFor(key rune) bool { return !strings.ContainsRune(reservedKeys, key) }
+diff --git a/dots.go b/dots.go
+index afd3a43..f8cbcb9 100644
+--- a/dots.go
++++ b/dots.go
+@@ -52,13 +52,6 @@ func (r *renderer) workingDots(img *image.RGBA, x, cy, phase, alpha float64) {
+ 	}
+ }
+ 
+-// dotsX is where its working dots start, in points: just after its last
+-// wrapped line (wrapping leaves them room), in a row ending at right.
+-func (r *renderer) dotsX(it *Item, right, show float64) float64 {
+-	lines, _ := itemLines(it)
+-	return marginLeft + textX + r.textWidth(lines[len(lines)-1], false, 0) + dotsGap
+-}
+-
+ // spinShow is how far its working dots are in: from r.spins while they
+ // fade, else 1 for an active item and 0 for others.
+ func (r *renderer) spinShow(it *Item) float64 {
+diff --git a/emoji.go b/emoji.go
+new file mode 100644
+index 0000000..63662ce
+--- /dev/null
++++ b/emoji.go
+@@ -0,0 +1,177 @@
++package main
++
++import (
++	"bytes"
++	"encoding/binary"
++	"image"
++	"image/png"
++	"math"
++	"os"
++	"sync"
++
++	xdraw "golang.org/x/image/draw"
++	"golang.org/x/image/font"
++	"golang.org/x/image/font/sfnt"
++	"golang.org/x/image/math/fixed"
++)
++
++// Apple Color Emoji stores each emoji as PNGs in its sbix table, which
++// x/image cannot draw, so rexpad reads those bitmaps directly.
++const emojiFontPath = "/System/Library/Fonts/Apple Color Emoji.ttc"
++
++type emojiSource struct {
++	file   *os.File
++	font   *sfnt.Font
++	sbix   int64 // absolute offset of the sbix table
++	strike int64 // absolute offset of the largest strike
++	glyphs int
++	mu     sync.Mutex
++	cache  map[emojiKey]image.Image
++}
++
++type emojiKey struct {
++	r    rune
++	size int
++}
++
++var (
++	emojiOnce sync.Once
++	emojiSrc  *emojiSource
++)
++
++func emojis() *emojiSource {
++	emojiOnce.Do(func() { emojiSrc = openEmoji(emojiFontPath) })
++	return emojiSrc
++}
++
++func openEmoji(path string) *emojiSource {
++	f, err := os.Open(path)
++	if err != nil {
++		return nil
++	}
++	fail := func() *emojiSource { f.Close(); return nil }
++	coll, err := sfnt.ParseCollectionReaderAt(f)
++	if err != nil {
++		return fail()
++	}
++	fnt, err := coll.Font(0)
++	if err != nil {
++		return fail()
++	}
++	u32 := func(off int64) uint32 {
++		var b [4]byte
++		if _, err := f.ReadAt(b[:], off); err != nil {
++			return 0
++		}
++		return binary.BigEndian.Uint32(b[:])
++	}
++	u16 := func(off int64) uint16 {
++		var b [2]byte
++		if _, err := f.ReadAt(b[:], off); err != nil {
++			return 0
++		}
++		return binary.BigEndian.Uint16(b[:])
++	}
++	if u32(0) != 0x74746366 { // "ttcf"
++		return fail()
++	}
++	fontOff := int64(u32(12))
++	tables := map[uint32]int64{}
++	for i := int64(0); i < int64(u16(fontOff+4)); i++ {
++		rec := fontOff + 12 + i*16
++		tables[u32(rec)] = int64(u32(rec + 8))
++	}
++	sbix, ok1 := tables[0x73626978] // "sbix"
++	maxp, ok2 := tables[0x6d617870] // "maxp"
++	if !ok1 || !ok2 {
++		return fail()
++	}
++	glyphs := int(u16(maxp + 4))
++	strikes := int64(u32(sbix + 4))
++	var best, bestPPEM int64
++	for i := int64(0); i < strikes; i++ {
++		off := sbix + int64(u32(sbix+8+i*4))
++		if ppem := int64(u16(off)); ppem > bestPPEM {
++			best, bestPPEM = off, ppem
++		}
++	}
++	if bestPPEM == 0 {
++		return fail()
++	}
++	return &emojiSource{file: f, font: fnt, sbix: sbix, strike: best, glyphs: glyphs, cache: map[emojiKey]image.Image{}}
++}
++
++// has reports whether the font has a bitmap for r.
++func (e *emojiSource) has(r rune) bool {
++	if e == nil {
++		return false
++	}
++	var buf sfnt.Buffer
++	gi, err := e.font.GlyphIndex(&buf, r)
++	return err == nil && gi != 0
++}
++
++// image returns r's bitmap scaled to size pixels square, or nil.
++func (e *emojiSource) image(r rune, size int) image.Image {
++	if e == nil || size <= 0 {
++		return nil
++	}
++	e.mu.Lock()
++	defer e.mu.Unlock()
++	k := emojiKey{r, size}
++	if img, ok := e.cache[k]; ok {
++		return img
++	}
++	img := e.load(r, size)
++	e.cache[k] = img
++	return img
++}
++
++func (e *emojiSource) load(r rune, size int) image.Image {
++	var buf sfnt.Buffer
++	gi, err := e.font.GlyphIndex(&buf, r)
++	if err != nil || gi == 0 || int(gi) >= e.glyphs {
++		return nil
++	}
++	var offs [8]byte
++	if _, err := e.file.ReadAt(offs[:], e.strike+4+int64(gi)*4); err != nil {
++		return nil
++	}
++	start, end := binary.BigEndian.Uint32(offs[:4]), binary.BigEndian.Uint32(offs[4:])
++	if end <= start+8 || end-start > 1<<20 {
++		return nil
++	}
++	data := make([]byte, end-start)
++	if _, err := e.file.ReadAt(data, e.strike+int64(start)); err != nil {
++		return nil
++	}
++	if string(data[4:8]) != "png " {
++		return nil
++	}
++	src, err := png.Decode(bytes.NewReader(data[8:]))
++	if err != nil {
++		return nil
++	}
++	b := src.Bounds()
++	w := size * b.Dx() / max(1, b.Dy())
++	dst := image.NewRGBA(image.Rect(0, 0, w, size))
++	xdraw.CatmullRom.Scale(dst, dst.Bounds(), src, b, xdraw.Over, nil)
++	return dst
++}
++
++const variationSelector16 = '️'
++
++// emoji is c's Apple Color Emoji bitmap at the text's size, when face has no glyph for it.
++func (r *renderer) emoji(face font.Face, c rune) image.Image {
++	if c < 0x2000 {
++		return nil
++	}
++	if _, ok := face.GlyphAdvance(c); ok {
++		return nil
++	}
++	return emojis().image(c, int(math.Round(fontSize*1.1*r.scale)))
++}
++
++func emojiAdvance(em image.Image) fixed.Int26_6 {
++	return fixed.Int26_6(em.Bounds().Dx() * 64)
++}
+diff --git a/find.go b/find.go
+index 2c1a394..07df57d 100644
+--- a/find.go
++++ b/find.go
+@@ -157,7 +157,7 @@ func rowText(rw row) string {
+ 	if rw.kind == rowHeader {
+ 		return rw.group.Title
+ 	}
+-	return rw.item.Text
++	return plainText(rw.item.Text)
+ }
+ 
+ // filterRows matches query against every row of l's layout. An item shows
+@@ -249,7 +249,7 @@ func (f *findState) spans() map[int][]span {
+ 
+ // rowGeo is where a row is drawn while rows collapse and expand: its center
+ // in points, and how open it is (0 folded away, 1 fully shown).
+-type rowGeo struct{ center, open float64 }
++type rowGeo struct{ center, open, extra float64 }
+ 
+ // collapseTau sets the pace of the fold; a change settles in about 4 tau.
+ const collapseTau = 60 * time.Millisecond
+@@ -260,7 +260,7 @@ func geoFor(l *List, vis []bool) ([]rowGeo, float64) {
+ 	rows, h := layoutVis(l, vis)
+ 	g := make([]rowGeo, len(rows))
+ 	for i, rw := range rows {
+-		g[i] = rowGeo{rw.center, 1}
++		g[i] = rowGeo{rw.center, 1, rw.extra}
+ 		if vis != nil && !vis[i] {
+ 			g[i].open = 0
+ 		}
+@@ -289,7 +289,7 @@ func easeGeo(l *List, g, to []rowGeo, dt time.Duration) bool {
+ 	}
+ 	rows, _ := layoutOpen(l, open)
+ 	for i := range g {
+-		g[i] = rowGeo{rows[i].center, open[i]}
++		g[i] = rowGeo{rows[i].center, open[i], rows[i].extra}
+ 	}
+ 	return false
+ }
+@@ -381,7 +381,7 @@ func arrivalGeo(old *List, oldGeo []rowGeo, nl *List) []rowGeo {
+ 	placed, _ := layoutOpen(nl, open)
+ 	g := make([]rowGeo, len(rows))
+ 	for i := range rows {
+-		g[i] = rowGeo{placed[i].center, open[i]}
++		g[i] = rowGeo{placed[i].center, open[i], placed[i].extra}
+ 	}
+ 	return g
+ }
+@@ -392,7 +392,7 @@ func geoHeight(g []rowGeo) float64 {
+ 	h := 0.0
+ 	for _, r := range g {
+ 		if r.open > 0 {
+-			h = math.Max(h, r.center+itemPitch/2*r.open+marginBot)
++			h = math.Max(h, r.center+r.extra/2+(itemPitch+r.extra)/2*r.open+marginBot)
+ 		}
+ 	}
+ 	return h
+diff --git a/fonts.go b/fonts.go
+index c4dd5c1..66bd133 100644
+--- a/fonts.go
++++ b/fonts.go
+@@ -7,6 +7,8 @@ import (
+ 
+ 	"golang.org/x/image/font"
+ 	"golang.org/x/image/font/gofont/gobold"
++	"golang.org/x/image/font/gofont/goitalic"
++	"golang.org/x/image/font/gofont/gomono"
+ 	"golang.org/x/image/font/gofont/goregular"
+ 	"golang.org/x/image/font/opentype"
+ )
+@@ -23,6 +25,19 @@ var (
+ 		"/usr/share/fonts/truetype/inter/Inter-Regular.ttf",
+ 		"/usr/share/fonts/inter/Inter-Regular.otf",
+ 	}
++	italicCandidates = []string{
++		"/Library/Fonts/SF-Pro-Text-RegularItalic.otf",
++		os.ExpandEnv("$HOME/Library/Fonts/SF-Pro-Text-RegularItalic.otf"),
++		"/usr/share/fonts/TTF/Inter-Italic.ttf",
++		"/usr/share/fonts/truetype/inter/Inter-Italic.ttf",
++		"/usr/share/fonts/inter/Inter-Italic.otf",
++	}
++	monoCandidates = []string{
++		"/System/Library/Fonts/Menlo.ttc",
++		"/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf",
++		"/usr/share/fonts/TTF/DejaVuSansMono.ttf",
++		"/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
++	}
+ 	boldCandidates = []string{
+ 		"/Library/Fonts/SF-Pro-Text-Bold.otf",
+ 		os.ExpandEnv("$HOME/Library/Fonts/SF-Pro-Text-Bold.otf"),
+@@ -33,14 +48,14 @@ var (
+ )
+ 
+ type fontSet struct {
+-	regular, bold *opentype.Font
+-	mu            sync.Mutex
+-	faces         map[faceKey]font.Face
++	regular, bold, italic, mono *opentype.Font
++	mu                          sync.Mutex
++	faces                       map[faceKey]font.Face
+ }
+ 
+ type faceKey struct {
+-	bold bool
+-	size float64
++	bold, italic, mono bool
++	size               float64
+ }
+ 
+ func loadFont(env string, candidates []string, fallback []byte) (*opentype.Font, error) {
+@@ -55,6 +70,11 @@ func loadFont(env string, candidates []string, fallback []byte) (*opentype.Font,
+ 		if f, err := opentype.Parse(data); err == nil {
+ 			return f, nil
+ 		}
++		if c, err := opentype.ParseCollection(data); err == nil {
++			if f, err := c.Font(0); err == nil {
++				return f, nil
++			}
++		}
+ 	}
+ 	return opentype.Parse(fallback)
+ }
+@@ -68,19 +88,55 @@ func loadFonts() (*fontSet, error) {
+ 	if err != nil {
+ 		return nil, fmt.Errorf("load bold font: %w", err)
+ 	}
+-	return &fontSet{regular: regular, bold: bold, faces: map[faceKey]font.Face{}}, nil
++	italic, err := loadFont("REXPAD_FONT_ITALIC", italicCandidates, goitalic.TTF)
++	if err != nil {
++		return nil, fmt.Errorf("load italic font: %w", err)
++	}
++	mono, err := loadFont("REXPAD_FONT_MONO", monoCandidates, gomono.TTF)
++	if err != nil {
++		return nil, fmt.Errorf("load mono font: %w", err)
++	}
++	return &fontSet{regular: regular, bold: bold, italic: italic, mono: mono, faces: map[faceKey]font.Face{}}, nil
+ }
+ 
+ // face returns a face at size device pixels.
+ func (fs *fontSet) face(bold bool, size float64) font.Face {
+ 	fs.mu.Lock()
+ 	defer fs.mu.Unlock()
+-	k := faceKey{bold, size}
++	return fs.styled(bold, false, size)
++}
++
++// italicFace returns the italic face at size device pixels.
++func (fs *fontSet) italicFace(size float64) font.Face {
++	fs.mu.Lock()
++	defer fs.mu.Unlock()
++	return fs.styled(false, true, size)
++}
++
++// monoFace returns the monospace face at size device pixels.
++func (fs *fontSet) monoFace(size float64) font.Face {
++	fs.mu.Lock()
++	defer fs.mu.Unlock()
++	return fs.make(faceKey{mono: true, size: size})
++}
++
++// styled returns a face at size device pixels; callers hold fs.mu.
++func (fs *fontSet) styled(bold, italic bool, size float64) font.Face {
++	return fs.make(faceKey{bold: bold, italic: italic, size: size})
++}
++
++func (fs *fontSet) make(k faceKey) font.Face {
+ 	if f, ok := fs.faces[k]; ok {
+ 		return f
+ 	}
++	bold, italic, size := k.bold, k.italic, k.size
+ 	src := fs.regular
+-	if bold {
++	switch {
++	case k.mono:
++		src = fs.mono
++	case italic:
++		src = fs.italic
++	case bold:
+ 		src = fs.bold
+ 	}
+ 	f, err := opentype.NewFace(src, &opentype.FaceOptions{Size: size, DPI: 72, Hinting: font.HintingNone})
+diff --git a/keys.go b/keys.go
+index b70e816..7214de8 100644
+--- a/keys.go
++++ b/keys.go
+@@ -58,6 +58,9 @@ type termEvent struct {
+ 	osc    string
+ 	scheme bool
+ 	scroll scrollKind
++	focus  int    // 1 when the pane gains focus, -1 when it loses it (mode 1004)
++	click  [2]int // 1-based column and row of a left- or right-button press; zero when none
++	alt    bool   // the press was Ctrl+left or a right click
+ }
+ 
+ type scrollKind int
+@@ -244,12 +247,17 @@ func arrowKey(c byte) (rune, bool) {
+ func (d *keyDecoder) csi(seq string, emit func(termEvent)) {
+ 	final, params := seq[len(seq)-1], seq[:len(seq)-1]
+ 	switch {
++	case params == "" && (final == 'I' || final == 'O'):
++		emit(termEvent{focus: map[byte]int{'I': 1, 'O': -1}[final]})
++		return
+ 	case strings.HasPrefix(params, "?997;"):
+ 		emit(termEvent{scheme: true})
+ 		return
+ 	case strings.HasPrefix(params, "<"):
+ 		if k := csiScroll(seq); k != scrollNone {
+ 			emit(termEvent{scroll: k})
++		} else if pos, alt, ok := csiClick(seq); ok {
++			emit(termEvent{click: pos, alt: alt})
+ 		}
+ 		return
+ 	case strings.HasPrefix(params, "?") || strings.HasPrefix(params, ">"):
+diff --git a/lines.go b/lines.go
+new file mode 100644
+index 0000000..43ea418
+--- /dev/null
++++ b/lines.go
+@@ -0,0 +1,787 @@
++package main
++
++import (
++	"image"
++	"image/color"
++	"image/draw"
++	"math"
++	"os"
++	"os/exec"
++	"regexp"
++	"runtime"
++	"strconv"
++	"strings"
++	"unicode/utf8"
++
++	"golang.org/x/image/font"
++	"golang.org/x/image/math/fixed"
++)
++
++// An item's lines: its text wrapped to the view, then its note drawn as
++// sub-lines under it. Note lines may hold Markdown links and `meta` spans,
++// and "> " lines are details folded behind a chevron until opened.
++
++const (
++	metaFontSize = 12.0 // `meta` spans: smaller and italic
++	subIndent    = 13.0 // sub-line text from the item text's left edge
++	bulletX      = 3.0  // sub-line bullet from the item text's left edge
++	bulletCenter = 2.5  // a bullet glyph's center from where it is drawn
++	chevronSize  = 7.0
++	chevronGap   = 6.0  // item text end to its chevron
++	noteAlpha    = 0.75 // note lines: between item text and done text (0.52)
++)
++
++func init() {
++	lightPalette.meta = rgb(62, 153, 159)
++	lightPalette.ansi = [8]color.RGBA{1: rgb(200, 40, 41), 2: rgb(113, 140, 0), 3: rgb(234, 183, 0), 4: rgb(66, 113, 174), 5: rgb(137, 89, 168), 6: rgb(62, 153, 159)}
++	darkPalette.meta = rgb(138, 190, 183)
++	darkPalette.ansi = [8]color.RGBA{1: rgb(204, 102, 102), 2: rgb(181, 189, 104), 3: rgb(240, 198, 116), 4: rgb(129, 162, 190), 5: rgb(178, 148, 187), 6: rgb(138, 190, 183)}
++}
++
++// ansiNames are the color names a group heading can end with, as "{yellow}".
++var ansiNames = map[string]int{"red": 1, "green": 2, "yellow": 3, "blue": 4, "magenta": 5, "cyan": 6}
++
++// groupColor is a group's ring color: its named ANSI color, else the accent.
++func (p palette) groupColor(name string) color.RGBA {
++	if i, ok := ansiNames[name]; ok && p.ansi[i].A != 0 {
++		return p.ansi[i]
++	}
++	return p.accent
++}
++
++// seg is a run of text; a non-empty url makes it a clickable link.
++type seg struct {
++	text, url string
++	meta      bool   // `backticked` text, drawn small and italic in the theme's cyan
++	mono      bool   // a meta line's text, small monospace in the done gray
++	title     string // a link's title: "menu[:prompt]" opens a dropdown, other text asks first
++	chip      chipKind
++	color     string
++}
++
++// subLine is one note line drawn under its item; cont marks a wrapped continuation.
++type subLine struct {
++	segs   []seg
++	right  []seg // right-aligned on the line's first row
++	cont   bool
++	depth  int
++	toggle string // detail key when this line heads hidden detail lines
++	open   bool
++	style  lineStyle
++	detail bool
++}
++
++// itemLines is an item's wrapped text followed by its note lines.
++type itemLines struct {
++	main   [][]seg
++	right  []seg
++	subs   []subLine
++	toggle string // detail key when details sit directly under the item text
++	open   bool
++}
++
++// extra is how much taller than one line the item is.
++func (il itemLines) extra() float64 {
++	n := len(il.main) + len(il.subs)
++	if n < 2 {
++		return 0
++	}
++	return float64(n-1) * lineH
++}
++
++var linkRE = regexp.MustCompile(`\[([^\]]+)\]\((https?://[^)\s]+)(?:\s+"([^"]*)")?\)`)
++
++// parseSegs splits Markdown links and `meta` spans out of a line.
++func parseSegs(s string) []seg {
++	var segs []seg
++	at := 0
++	for _, m := range linkRE.FindAllStringSubmatchIndex(s, -1) {
++		if m[0] > at {
++			segs = append(segs, metaSegs(s[at:m[0]])...)
++		}
++		label := s[m[2]:m[3]]
++		title := ""
++		if m[6] >= 0 {
++			title = s[m[6]:m[7]]
++		}
++		if chipRE.MatchString(label) {
++			for _, sg := range chipSegs(label) {
++				sg.url, sg.title = s[m[4]:m[5]], title
++				segs = append(segs, sg)
++			}
++			at = m[1]
++			continue
++		}
++		meta := len(label) > 2 && strings.HasPrefix(label, "`") && strings.HasSuffix(label, "`")
++		if meta {
++			label = label[1 : len(label)-1]
++		}
++		segs = append(segs, seg{text: label, url: s[m[4]:m[5]], meta: meta, title: title})
++		at = m[1]
++	}
++	if at < len(s) {
++		segs = append(segs, metaSegs(s[at:])...)
++	}
++	return segs
++}
++
++func metaSegs(s string) []seg {
++	parts := strings.Split(s, "`")
++	if len(parts)%2 == 0 {
++		return chipSegs(s)
++	}
++	var segs []seg
++	for i, p := range parts {
++		switch {
++		case p == "":
++		case i%2 == 1:
++			segs = append(segs, seg{text: p, meta: true})
++		default:
++			segs = append(segs, chipSegs(p)...)
++		}
++	}
++	return segs
++}
++
++// splitNested strips a note line's leading "- "s, one nesting level each.
++func splitNested(nl string) (string, int) {
++	depth := 0
++	for strings.HasPrefix(nl, "- ") {
++		nl = strings.TrimSpace(nl[2:])
++		depth++
++	}
++	return nl, depth
++}
++
++var bullets = []string{"•", "◦", "·"}
++
++func noteLines(note string) []string {
++	var out []string
++	for _, nl := range strings.Split(note, "\n") {
++		if nl = strings.TrimSpace(nl); nl != "" {
++			out = append(out, nl)
++		}
++	}
++	return out
++}
++
++// detailText reports whether a note line is a detail ("> text") and returns its text.
++func detailText(nl string) (string, bool) {
++	if !strings.HasPrefix(nl, ">") {
++		return nl, false
++	}
++	return strings.TrimSpace(nl[1:]), true
++}
++
++var tabPrefixRE = regexp.MustCompile(`^\d+\.\s+`)
++
++// detailKey names a run of details by its item and the line it hangs under, so it stays open across rewrites.
++func detailKey(it *Item, anchor string) string {
++	return tabPrefixRE.ReplaceAllString(keyText(it.Text), "") + "\x00" + tabPrefixRE.ReplaceAllString(keyText(anchor), "")
++}
++
++// buildLines lays out an item's text and note. Details hang under the last
++// top-level note line (or the item) and show only when expanded. wrap
++// splits segments into lines narrower by indent points than the item text.
++func buildLines(it *Item, expanded map[string]bool, wrap func(segs []seg, indent float64) [][]seg) itemLines {
++	return buildLinesWith(it, expanded, wrap, nil)
++}
++
++// buildLinesWith is buildLines with width measuring right-aligned parts, so wrapped text stops short of them.
++func buildLinesWith(it *Item, expanded map[string]bool, wrap func(segs []seg, indent float64) [][]seg, width func([]seg) float64) itemLines {
++	room := func(right []seg) float64 {
++		if len(right) == 0 || width == nil {
++			return 0
++		}
++		return width(right) + rightGap
++	}
++	notes := noteLines(it.Note)
++	anchorOf := make([]int, len(notes))
++	heads := map[int]bool{}
++	anchor := -1
++	for i, nl := range notes {
++		if _, ok := detailText(nl); ok {
++			anchorOf[i] = anchor
++			heads[anchor] = true
++			continue
++		}
++		if text, depth := splitNested(nl); depth == 0 {
++			if _, style := lineSigil(text); style != styleMeta && style != stylePlain {
++				anchor = i
++			}
++		}
++	}
++	keyOf := func(i int) string {
++		if i < 0 {
++			return detailKey(it, "")
++		}
++		return detailKey(it, notes[i])
++	}
++	var il itemLines
++	reserve := 0.0
++	if it.Status == StatusActive {
++		reserve += dotsGap + dotsW
++	}
++	if heads[-1] {
++		il.toggle = keyOf(-1)
++		il.open = expanded[il.toggle]
++		reserve += chevronGap + chevronSize
++	}
++	mainText, mainRight := splitRight(it.Text)
++	if mainRight != "" {
++		il.right = parseSegs(mainRight)
++	}
++	il.main = wrap(parseSegs(mainText), reserve+room(il.right))
++	for i, nl := range notes {
++		text, isDetail := detailText(nl)
++		extra := 0
++		if isDetail {
++			if !expanded[keyOf(anchorOf[i])] {
++				continue
++			}
++			if anchorOf[i] >= 0 {
++				extra = 1
++			}
++		}
++		text, depth := splitNested(text)
++		depth += extra
++		text, style := lineSigil(text)
++		text, rightText := splitRight(text)
++		var right []seg
++		if rightText != "" {
++			right = parseSegs(rightText)
++		}
++		segs := parseSegs(text)
++		if style == styleMeta {
++			segs = asMono(segs)
++		}
++		for j, line := range wrap(segs, subIndent*float64(depth+1)+room(right)) {
++			sl := subLine{segs: line, cont: j > 0, depth: depth, style: style, detail: isDetail}
++			if j == 0 {
++				sl.right = right
++			}
++			if j == 0 && !isDetail && heads[i] {
++				sl.toggle = keyOf(i)
++				sl.open = expanded[sl.toggle]
++			}
++			il.subs = append(il.subs, sl)
++		}
++	}
++	return il
++}
++
++// wrapItem lays out it's lines, filled greedily by word, for a row whose content ends at right.
++func (r *renderer) wrapItem(it *Item, right float64) itemLines {
++	return buildLinesWith(it, r.expanded, func(segs []seg, indent float64) [][]seg {
++		return r.wrapSegs(segs, right-marginLeft-textX-indent)
++	}, r.segsWidth)
++}
++
++type word struct {
++	seg
++	space bool // a space comes before it
++}
++
++// words splits segments into words, each keeping its seg's style and link.
++func words(segs []seg) []word {
++	var out []word
++	pending := false
++	for _, sg := range segs {
++		t := strings.ReplaceAll(sg.text, "\t", " ")
++		if sg.chip == chipOutline || sg.chip == chipFill {
++			w := sg
++			w.text = strings.TrimSpace(t)
++			out = append(out, word{w, pending && len(out) > 0})
++			pending = false
++			continue
++		}
++		for i, f := range strings.Fields(t) {
++			sp := pending || i > 0 || strings.HasPrefix(t, " ")
++			w := sg
++			w.text = f
++			out = append(out, word{w, sp && len(out) > 0})
++			pending = false
++		}
++		if strings.HasSuffix(t, " ") {
++			pending = true
++		}
++	}
++	return out
++}
++
++// plainText is the text an item line shows, as find matches it.
++func plainText(s string) string {
++	var b strings.Builder
++	for _, w := range words(parseSegs(s)) {
++		if w.space {
++			b.WriteByte(' ')
++		}
++		b.WriteString(w.text)
++	}
++	return b.String()
++}
++
++// wrapSegs fills lines greedily by word, keeping each word's link.
++func (r *renderer) wrapSegs(segs []seg, maxW float64) [][]seg {
++	ws := r.breakLong(words(segs), maxW)
++	if len(ws) == 0 {
++		return [][]seg{segs}
++	}
++	width := func(w word) float64 { return r.segWidth(w.seg) * r.scale }
++	space := func(w word) float64 { return r.segWidth(seg{text: " ", mono: w.mono}) * r.scale }
++	var lines [][]word
++	var cur []word
++	curW := 0.0
++	for _, w := range ws {
++		ww := width(w)
++		next := curW + ww
++		if w.space && len(cur) > 0 {
++			next += space(w)
++		}
++		if len(cur) > 0 && maxW > 0 && next > maxW*r.scale {
++			lines = append(lines, cur)
++			cur = nil
++			w.space = false
++			next = ww
++		}
++		cur = append(cur, w)
++		curW = next
++	}
++	lines = append(lines, cur)
++	for i := range lines {
++		if n := len(lines[i]); i < len(lines)-1 && n > 1 && lines[i][n-1].text == "·" {
++			lines[i] = lines[i][:n-1]
++		}
++		if i > 0 && len(lines[i]) > 1 && lines[i][0].text == "·" {
++			lines[i] = lines[i][1:]
++			lines[i][0].space = false
++		}
++	}
++	out := make([][]seg, len(lines))
++	for li, lw := range lines {
++		var line []seg
++		for wi, w := range lw {
++			if wi > 0 && w.space {
++				if n := len(line); sameStyle(line[n-1], w.seg) || (line[n-1].chip == chipNone && line[n-1].url == "" && !line[n-1].meta) {
++					line[n-1].text += " "
++				} else {
++					line = append(line, seg{text: " ", mono: w.mono})
++				}
++			}
++			if n := len(line); n > 0 && sameStyle(line[n-1], w.seg) {
++				line[n-1].text += w.text
++			} else {
++				line = append(line, w.seg)
++			}
++		}
++		out[li] = line
++	}
++	return out
++}
++
++// breakLong splits each word wider than a line into line-wide pieces, so it wraps instead of running off the row.
++func (r *renderer) breakLong(ws []word, maxW float64) []word {
++	if maxW <= 0 {
++		return ws
++	}
++	var out []word
++	for _, w := range ws {
++		for w.chip != chipOutline && w.chip != chipFill && r.segWidth(w.seg) > maxW {
++			cut := 0
++			for i, c := range w.text {
++				end := i + utf8.RuneLen(c)
++				if cut > 0 && r.segWidth(seg{text: w.text[:end], meta: w.meta, mono: w.mono}) > maxW {
++					break
++				}
++				cut = end
++			}
++			piece := w
++			piece.text = w.text[:cut]
++			out = append(out, piece)
++			w.text, w.space = w.text[cut:], false
++		}
++		out = append(out, w)
++	}
++	return out
++}
++
++// sameStyle says two runs of text can merge into one segment.
++func sameStyle(a, b seg) bool {
++	plain := func(c chipKind) bool { return c == chipNone || c == chipText }
++	return plain(a.chip) && a.chip == b.chip && a.color == b.color && a.url == b.url && a.meta == b.meta && a.mono == b.mono && a.title == b.title
++}
++
++func segsText(segs []seg) string {
++	var b strings.Builder
++	for _, sg := range segs {
++		b.WriteString(sg.text)
++	}
++	return b.String()
++}
++
++// itemText draws an item's wrapped text, find matches highlighted, then its
++// chevron and note lines. The row's first line is centered on cy.
++func (r *renderer) itemText(img *image.RGBA, it *Item, il itemLines, left, right, cy float64, col color.RGBA, marks []span) {
++	tx := left + textX
++	plain, at := plainText(it.Text), 0
++	end := tx
++	for i, ln := range il.main {
++		t := segsText(ln)
++		off := at
++		if j := strings.Index(plain[at:], t); j >= 0 {
++			off = at + j
++			at = off + len(t)
++		}
++		end = r.segs(img, it, ln, tx, cy+baselineOffset+float64(i)*lineH, right, col, nil, marks, off)
++	}
++	if il.toggle != "" {
++		r.chevron(img, end+chevronGap+chevronSize/2, cy+float64(len(il.main)-1)*lineH, il.open, r.noteColor(it))
++	}
++	r.rightPart(img, it, il.right, right, cy+baselineOffset, col, nil)
++	r.subLines(img, it, il, tx, right, cy, nil)
++}
++
++// rightPart draws segments flush against the right edge on baseline base.
++func (r *renderer) rightPart(img *image.RGBA, it *Item, segs []seg, right, base float64, col color.RGBA, hit func(linkRect)) {
++	if len(segs) == 0 {
++		return
++	}
++	r.segs(img, it, segs, right-r.segsWidth(segs), base, math.Inf(1), col, hit, nil, 0)
++}
++
++// styleColor is the color a note line's plain text is drawn in.
++func (r *renderer) styleColor(it *Item, style lineStyle) color.RGBA {
++	switch {
++	case it.Status == StatusDone:
++		return r.pal.doneText
++	case style == styleMeta:
++		return r.pal.doneText
++	case style == styleStrong:
++		return r.pal.text
++	}
++	return r.noteColor(it)
++}
++
++// noteColor is the note lines' gray: the text at noteAlpha, see-through
++// when the list is, or done text under a done item.
++func (r *renderer) noteColor(it *Item) color.RGBA {
++	switch {
++	case it.Status == StatusDone:
++		return r.pal.doneText
++	case r.pal.note.A != 0:
++		return r.pal.note
++	case r.clear:
++		return premul(r.pal.text, noteAlpha)
++	}
++	return mix(r.pal.text, r.pal.bg, 1-noteAlpha)
++}
++
++// rexFade is how bright Rex leaves an unfocused pane's text, measured at about 0.89; REXPAD_FADE overrides it.
++func rexFade() float64 {
++	if v, err := strconv.ParseFloat(os.Getenv("REXPAD_FADE"), 64); err == nil && v > 0.3 && v <= 1 {
++		return v
++	}
++	return 0.89
++}
++
++// lifted brightens the grays by exactly Rex's unfocused fade, so they look the same focused or not.
++func (p palette) lifted(clear bool) palette {
++	doneT, _, _ := grayMix(p.bg)
++	done, note := math.Min(1, (1-doneT)/rexFade()), math.Min(1, noteAlpha/rexFade())
++	if clear {
++		p.doneText, p.note = premul(p.text, done), premul(p.text, note)
++	} else {
++		p.doneText, p.note = mix(p.text, p.bg, 1-done), mix(p.text, p.bg, 1-note)
++	}
++	return p
++}
++
++// dotsAt is where an item's working dots go: just after its last line of
++// text, and how far that line is below the row's center line.
++func (r *renderer) dotsAt(it *Item, il itemLines, left float64) (x, dy float64) {
++	tx := left + textX
++	end := tx
++	if n := len(il.main); n > 0 {
++		end = r.segs(nil, it, il.main[n-1], tx, 0, math.Inf(1), color.RGBA{}, nil, nil, 0)
++		dy = float64(n-1) * lineH
++	}
++	return end + dotsGap, dy
++}
++
++// subLines draws an item's note lines (img may be nil to only measure) and reports each link's box.
++func (r *renderer) subLines(img *image.RGBA, it *Item, il itemLines, tx, right, cy float64, hit func(linkRect)) {
++	dim := r.noteColor(it)
++	for i, sl := range il.subs {
++		base := cy + baselineOffset + float64(len(il.main)+i)*lineH
++		lx, bullet := tx+subIndent*float64(sl.depth), bullets[min(sl.depth, len(bullets)-1)]
++		col := r.styleColor(it, sl.style)
++		switch {
++		case sl.detail:
++			r.quoteBlock(img, lx+bulletX, right, base)
++		case sl.toggle != "":
++			r.chevron(img, lx+bulletX+bulletCenter, base-baselineOffset, sl.open, dim)
++		case !sl.cont && sl.style == styleNote:
++			r.textFace(img, bullet, lx+bulletX, base, r.fonts.face(false, fontSize*r.scale), dim, 0)
++		}
++		r.segs(img, it, sl.segs, lx+subIndent, base, right, col, hit, nil, 0)
++		r.rightPart(img, it, sl.right, right, base, col, hit)
++	}
++}
++
++// segs draws one line of segments from x on baseline base, plain text in
++// col, with marks (byte ranges of the item's plainText, this line starting
++// at off) highlighted, reports each link's box, and returns where it ends.
++func (r *renderer) segs(img *image.RGBA, it *Item, segs []seg, x, base, right float64, col color.RGBA, hit func(linkRect), marks []span, off int) float64 {
++	link, meta := r.pal.accent, r.pal.meta
++	if it.Status == StatusDone {
++		link, meta = r.pal.doneText, r.pal.doneText
++	}
++	track := tracking * fontSize * r.scale
++	var hl *pathBuilder
++	if img != nil && len(marks) > 0 {
++		hl = r.path(img)
++	}
++	for _, sg := range segs {
++		if x >= right {
++			break
++		}
++		c := col
++		switch {
++		case sg.chip != chipNone:
++			c = r.chipColor(sg, col)
++		case sg.url != "":
++			c = link
++		case sg.mono:
++		case sg.meta:
++			c = meta
++		case sg.url != "":
++			c = link
++		}
++		if sg.chip == chipOutline || sg.chip == chipFill {
++			w := r.pill(img, sg, x, base, c)
++			if sg.url != "" && hit != nil {
++				hit(linkRect{x, base - baselineOffset - chipHalfH, x + w, base - baselineOffset + chipHalfH, sg.url, sg.title})
++			}
++			x += w
++			off += len(sg.text)
++			continue
++		}
++		face := r.fonts.face(false, fontSize*r.scale)
++		switch {
++		case sg.mono:
++			face = r.fonts.monoFace(monoFontSize * r.scale)
++		case sg.meta:
++			face = r.fonts.italicFace(metaFontSize * r.scale)
++		}
++		if hl != nil {
++			for _, m := range marks {
++				a, b := max(m.start-off, 0), min(m.end-off, len(sg.text))
++				if a >= b {
++					continue
++				}
++				x0 := x + r.measure(face, sg.text[:a], track)/r.scale - 1
++				x1 := x + r.measure(face, sg.text[:b], track)/r.scale + 1
++				cy := base - baselineOffset
++				hl.poly(roundRect(x0, cy-9, x1, cy+9, 3))
++			}
++		}
++		w, _ := r.textFace(img, sg.text, x, base, face, c, right-x)
++		if sg.url != "" && img != nil {
++			r.underline(img, x, x+w, base, c)
++		}
++		if sg.url != "" && hit != nil {
++			hit(linkRect{x, base - lineH + 4, x + w, base + 5, sg.url, sg.title})
++		}
++		x += w
++		off += len(sg.text)
++	}
++	if hl != nil {
++		hl.fill(r.tint(0.38))
++	}
++	return x
++}
++
++// textFace draws s with its baseline at (x, y) points in face, emoji from
++// Apple Color Emoji, truncating with an ellipsis to fit maxW when maxW > 0.
++// A nil img only measures. It returns the drawn advance in points.
++func (r *renderer) textFace(img *image.RGBA, s string, x, y float64, face font.Face, col color.RGBA, maxW float64) (float64, bool) {
++	s = strings.ReplaceAll(s, "\t", " ") // fonts have no tab glyph
++	track := tracking * fontSize * r.scale
++	truncated := false
++	if maxW > 0 && !math.IsInf(maxW, 1) && r.measure(face, s, track) > maxW*r.scale {
++		truncated = true
++		const ell = "…"
++		for len(s) > 0 {
++			_, size := utf8.DecodeLastRuneInString(s)
++			s = s[:len(s)-size]
++			if r.measure(face, trimRight(s)+ell, track) <= maxW*r.scale {
++				break
++			}
++		}
++		s = trimRight(s) + ell
++	}
++	src := image.NewUniform(col)
++	dot := fixed.Point26_6{X: fixed.Int26_6(x * r.scale * 64), Y: fixed.Int26_6(math.Round(y*r.scale) * 64)}
++	start := dot.X
++	prev := rune(-1)
++	for _, c := range s {
++		if c == variationSelector16 {
++			continue
++		}
++		if em := r.emoji(face, c); em != nil {
++			if img != nil {
++				top := int(dot.Y>>6) - em.Bounds().Dy()*4/5
++				dp := image.Pt(int(dot.X>>6), top)
++				draw.Draw(img, em.Bounds().Add(dp), em, image.Point{}, draw.Over)
++			}
++			dot.X += emojiAdvance(em)
++			prev = -1
++			continue
++		}
++		if prev >= 0 {
++			dot.X += face.Kern(prev, c)
++		}
++		dr, mask, mp, adv, ok := face.Glyph(dot, c)
++		if ok && img != nil {
++			draw.DrawMask(img, dr, src, image.Point{}, mask, mp, draw.Over)
++		}
++		dot.X += adv + fixed.Int26_6(track*64)
++		prev = c
++	}
++	return float64(dot.X-start) / 64 / r.scale, truncated
++}
++
++func (r *renderer) underline(img *image.RGBA, x0, x1, base float64, col color.RGBA) {
++	y0 := math.Round((base+2)*r.scale) / r.scale
++	r.fillRect(img, x0, y0, x1, y0+math.Max(1, math.Round(0.6*r.scale))/r.scale, col)
++}
++
++// chevron draws a small disclosure triangle centered at (cx, cy): right when closed, down when open.
++func (r *renderer) chevron(img *image.RGBA, cx, cy float64, open bool, col color.RGBA) {
++	if img == nil {
++		return
++	}
++	h := chevronSize / 2
++	pts := [][2]float64{{cx - h*0.6, cy - h}, {cx + h*0.75, cy}, {cx - h*0.6, cy + h}}
++	if open {
++		pts = [][2]float64{{cx - h, cy - h*0.6}, {cx + h, cy - h*0.6}, {cx, cy + h*0.75}}
++	}
++	p := r.path(img)
++	p.poly(pts)
++	p.fill(col)
++}
++
++// linkRect is a clickable link's box, in points from the top of the content.
++type linkRect struct {
++	x0, y0, x1, y1 float64
++	url, title     string
++}
++
++// toggleRect is a detail head's line: a click on its chevron, or a Ctrl or
++// right click anywhere on it, opens or closes it.
++type toggleRect struct {
++	y0, y1, cx, cy float64
++	key            string
++}
++
++// hits returns every link's and detail head's box for a view widthPts wide,
++// matching what Render draws. With geo (rows folding, or find open), rows
++// sit where geo says and rows that aren't fully open have none.
++func (r *renderer) hits(l *List, widthPts float64, geo []rowGeo) (links []linkRect, toggles []toggleRect) {
++	rows, _ := layout(l)
++	if len(geo) != len(rows) {
++		geo = nil
++	}
++	left, right := marginLeft, widthPts-marginRight
++	tx := left + textX
++	for i, rw := range rows {
++		if rw.kind != rowItem {
++			continue
++		}
++		cy := rw.center
++		if geo != nil {
++			if geo[i].open < 1 {
++				continue
++			}
++			cy = geo[i].center
++		}
++		il := rw.item.lines
++		hit := func(lr linkRect) { links = append(links, lr) }
++		end := tx
++		for j, ln := range il.main {
++			end = r.segs(nil, rw.item, ln, tx, cy+baselineOffset+float64(j)*lineH, right, color.RGBA{}, hit, nil, 0)
++		}
++		r.rightPart(nil, rw.item, il.right, right, cy+baselineOffset, color.RGBA{}, hit)
++		r.subLines(nil, rw.item, il, tx, right, cy, hit)
++		if il.toggle != "" {
++			ly := cy + float64(len(il.main)-1)*lineH
++			toggles = append(toggles, toggleRect{cy - itemPitch/2, ly + lineH/2, end + chevronGap + chevronSize/2, ly, il.toggle})
++		}
++		for j, sl := range il.subs {
++			if sl.toggle == "" {
++				continue
++			}
++			base := cy + baselineOffset + float64(len(il.main)+j)*lineH
++			toggles = append(toggles, toggleRect{base - lineH + 4, base + 5, tx + subIndent*float64(sl.depth) + bulletX + bulletCenter, base - baselineOffset, sl.toggle})
++		}
++	}
++	return links, toggles
++}
++
++// toggleAt finds the detail head a click hits (any of its line on Ctrl/right click), padded by half a cell (slack).
++func toggleAt(ts []toggleRect, x, y float64, alt bool, slack [2]float64) string {
++	for _, t := range ts {
++		if y < t.y0-slack[1] || y > t.y1+slack[1] {
++			continue
++		}
++		if alt || (math.Abs(x-t.cx) <= chevronSize+slack[0] && math.Abs(y-t.cy) <= chevronSize+slack[1]) {
++			return t.key
++		}
++	}
++	return ""
++}
++
++// csiClick reads a left- or right-button press from an SGR mouse report
++// (without the ESC [); alt is Ctrl+left or a right click.
++func csiClick(seq string) (pos [2]int, alt, ok bool) {
++	if !strings.HasPrefix(seq, "<") || !strings.HasSuffix(seq, "M") {
++		return [2]int{}, false, false
++	}
++	f := strings.Split(seq[1:len(seq)-1], ";")
++	if len(f) != 3 {
++		return [2]int{}, false, false
++	}
++	btn, e1 := strconv.Atoi(f[0])
++	col, e2 := strconv.Atoi(f[1])
++	row, e3 := strconv.Atoi(f[2])
++	if e1 != nil || e2 != nil || e3 != nil {
++		return [2]int{}, false, false
++	}
++	switch btn &^ (4 | 8 | 16) {
++	case 0:
++		return [2]int{col, row}, btn&16 != 0, true
++	case 2:
++		return [2]int{col, row}, true, true
++	}
++	return [2]int{}, false, false
++}
++
++// openURL runs $REXPAD_OPEN with the URL when set, else the platform opener.
++func openURL(url string) {
++	cmd := "xdg-open"
++	if runtime.GOOS == "darwin" {
++		cmd = "open"
++	}
++	if v := os.Getenv("REXPAD_OPEN"); v != "" {
++		cmd = v
++	}
++	c := exec.Command(cmd, url)
++	if c.Start() == nil {
++		go c.Wait()
++	}
++}
++
++var groupCountRE = regexp.MustCompile(`\s*·\s*\d+$`)
++
++// groupKey names a group by its title without a trailing "· N" count, so a fold survives the count changing.
++func groupKey(title string) string { return groupCountRE.ReplaceAllString(title, "") }
+diff --git a/lines_test.go b/lines_test.go
+new file mode 100644
+index 0000000..59bcfa4
+--- /dev/null
++++ b/lines_test.go
+@@ -0,0 +1,188 @@
++package main
++
++import (
++	"image/color"
++	"math"
++	"strings"
++	"testing"
++)
++
++func TestDetailsHiddenUntilExpanded(t *testing.T) {
++	l, err := parseMarkdown("# G\n- [ ] item\n  > why it waits\n  2. ⛵ IHRWEB-1\n  - ready to merge\n  > checks pass\n  > - two reviewers\n")
++	if err != nil {
++		t.Fatal(err)
++	}
++	it := &l.Groups[0].Items[0]
++	if !strings.Contains(it.Note, "> why it waits") {
++		t.Fatalf("detail marker lost: %q", it.Note)
++	}
++	one := func(segs []seg, _ float64) [][]seg { return [][]seg{segs} }
++	il := buildLines(it, nil, one)
++	if len(il.subs) != 2 || il.toggle == "" || il.open {
++		t.Fatalf("collapsed: subs=%d toggle=%q open=%v", len(il.subs), il.toggle, il.open)
++	}
++	head := il.subs[0]
++	if head.toggle == "" || head.depth != 0 || il.subs[1].toggle != "" {
++		t.Fatalf("head line: %+v", il.subs)
++	}
++	// The key drops the tab number, so a renumbered task stays open.
++	if detailKey(it, "2. ⛵ IHRWEB-1") != detailKey(it, "5. ⛵ IHRWEB-1") {
++		t.Fatal("key depends on the tab number")
++	}
++	il = buildLines(it, map[string]bool{head.toggle: true}, one)
++	if len(il.subs) != 4 || !il.subs[0].open || il.subs[2].depth != 1 || il.subs[3].depth != 2 {
++		t.Fatalf("expanded head: %+v", il.subs)
++	}
++	il = buildLines(it, map[string]bool{il.toggle: true}, one)
++	if len(il.subs) != 3 || il.subs[0].depth != 0 {
++		t.Fatalf("expanded item: %+v", il.subs)
++	}
++	if got := l.markdown(false); !strings.Contains(got, "  > checks pass\n") {
++		t.Fatalf("markdown round trip: %q", got)
++	}
++}
++
++func TestGroupColorRoundTrip(t *testing.T) {
++	l, _ := parseMarkdown("# Needs your call {yellow}\n- [ ] a\n# Plain {nope}\n- [ ] b\n")
++	if l.Groups[0].Title != "Needs your call" || l.Groups[0].Color != "yellow" {
++		t.Fatalf("group = %+v", l.Groups[0])
++	}
++	if l.Groups[1].Title != "Plain {nope}" || l.Groups[1].Color != "" {
++		t.Fatalf("an unknown color stays in the title: %+v", l.Groups[1])
++	}
++	if !strings.HasPrefix(l.markdown(false), "# Needs your call {yellow}\n") {
++		t.Fatal("color not written back")
++	}
++	// A colored group keeps its ring before anything is under way.
++	if !l.Groups[0].showsRing() || l.Groups[1].showsRing() {
++		t.Fatal("showsRing")
++	}
++	if lightPalette.groupColor("yellow") == lightPalette.accent || lightPalette.groupColor("") != lightPalette.accent {
++		t.Fatal("groupColor")
++	}
++}
++
++func TestWrappedRowsPushTheNextDown(t *testing.T) {
++	fonts, _ := loadFonts()
++	r := &renderer{fonts: fonts, scale: 2, pal: lightPalette}
++	l, _ := parseMarkdown("- [ ] " + strings.Repeat("word ", 40) + "\n  a note\n- [ ] next\n")
++	plain, _ := layout(l)
++	r.wrapList(l, 200-marginRight)
++	rows, h := layout(l)
++	extra := rows[0].extra
++	if len(rows[0].item.lines.main) < 2 || extra < 2*lineH {
++		t.Fatalf("not wrapped: %d lines", len(rows[0].item.lines.main))
++	}
++	if got, want := rows[1].center-rows[0].center, itemPitch+extra; got != want {
++		t.Errorf("next row %v below, want %v", got, want)
++	}
++	// The resting geometry agrees with the layout, heights included.
++	g, gh := geoFor(l, nil)
++	if g[0].extra != rows[0].extra || gh != h || geoHeight(g) != h {
++		t.Errorf("geo %+v height %v, layout height %v", g, gh, h)
++	}
++	if plain[1].center >= rows[1].center {
++		t.Error("the unwrapped layout should be shorter")
++	}
++}
++
++func TestFindMatchesShownText(t *testing.T) {
++	l, _ := parseMarkdown("- [ ] see [the ticket](https://example.com/x) `meta`\n")
++	if got := plainText(l.Groups[0].Items[0].Text); got != "see the ticket meta" {
++		t.Fatalf("plainText = %q", got)
++	}
++	var f findState
++	if f.setQuery(l, "https"); len(f.matches) != 0 {
++		t.Error("matched the hidden URL")
++	}
++	if f.setQuery(l, "ticket"); len(f.matches) != 1 {
++		t.Error("missed the link label")
++	}
++}
++
++func TestHitsFindLinksAndChevrons(t *testing.T) {
++	fonts, _ := loadFonts()
++	r := &renderer{fonts: fonts, scale: 2, pal: lightPalette, expanded: map[string]bool{}}
++	l, _ := parseMarkdown("- [ ] item\n  [PR](https://example.com/1)\n  > why\n")
++	r.wrapList(l, 300-marginRight)
++	links, toggles := r.hits(l, 300, nil)
++	if len(links) != 1 || links[0].url != "https://example.com/1" || len(toggles) != 1 {
++		t.Fatalf("links %+v toggles %+v", links, toggles)
++	}
++	tg := toggles[0]
++	none, cell := [2]float64{}, [2]float64{4.5, 9.5}
++	if toggleAt(toggles, tg.cx, tg.cy, false, none) == "" || toggleAt(toggles, 250, tg.cy, false, none) != "" || toggleAt(toggles, 250, tg.cy, true, none) == "" {
++		t.Fatal("toggle hit test")
++	}
++	if toggleAt(toggles, tg.cx+4, tg.cy+9, false, none) != "" || toggleAt(toggles, tg.cx+4, tg.cy+9, false, cell) == "" {
++		t.Fatal("cell-centered click missed the chevron")
++	}
++	// Opening it adds the detail line and makes the row taller.
++	before, _ := layout(l)
++	subs := len(before[0].item.lines.subs)
++	r.expanded[tg.key] = true
++	r.wrapList(l, 300-marginRight)
++	after, _ := layout(l)
++	if len(after[0].item.lines.subs) != subs+1 || after[0].extra <= before[0].extra {
++		t.Fatal("expanding didn't grow the row")
++	}
++}
++
++func TestCsiClickAlt(t *testing.T) {
++	for _, c := range []struct {
++		seq     string
++		alt, ok bool
++	}{
++		{"<0;3;4M", false, true},
++		{"<16;3;4M", true, true},
++		{"<2;3;4M", true, true},
++		{"<0;3;4m", false, false},
++		{"<1;3;4M", false, false},
++		{"<64;3;4M", false, false},
++	} {
++		_, alt, ok := csiClick(c.seq)
++		if alt != c.alt || ok != c.ok {
++			t.Errorf("%s: alt=%v ok=%v", c.seq, alt, ok)
++		}
++	}
++	var d keyDecoder
++	var got []termEvent
++	d.feed([]byte("\x1b[<16;5;7M\x1b[<64;5;7M"), func(ev termEvent) { got = append(got, ev) })
++	if len(got) != 2 || got[0].click != [2]int{5, 7} || !got[0].alt || got[1].scroll != wheelUp {
++		t.Fatalf("decoded %+v", got)
++	}
++}
++
++func TestNoteColorSitsBetweenTextAndDone(t *testing.T) {
++	r := &renderer{pal: themedPalette(rgb(220, 222, 226), rgb(17, 18, 22), rgb(84, 136, 238))}
++	open, done := &Item{}, &Item{Status: StatusDone}
++	if n := r.noteColor(open); !(n.R < r.pal.text.R && n.R > r.pal.doneText.R) {
++		t.Errorf("note %v not between text %v and done %v", n, r.pal.text, r.pal.doneText)
++	}
++	if r.noteColor(done) != r.pal.doneText {
++		t.Error("a done item's notes should stay done gray")
++	}
++	r.pal, r.clear = r.pal.seeThrough(), true
++	if a := r.noteColor(open).A; a != 191 {
++		t.Errorf("see-through note alpha = %d", a)
++	}
++}
++
++func TestLiftedBrightensForAFadedPane(t *testing.T) {
++	base := themedPalette(rgb(220, 222, 226), rgb(17, 18, 22), rgb(84, 136, 238))
++	r := &renderer{pal: base.lifted(false)}
++	plain := &renderer{pal: base}
++	faded := func(c color.RGBA) float64 { return float64(c.R-base.bg.R) * rexFade() }
++	if got, want := faded(r.noteColor(&Item{})), float64(plain.noteColor(&Item{}).R-base.bg.R); math.Abs(got-want) > 2 {
++		t.Errorf("faded note %.0f, want %.0f as when focused", got, want)
++	}
++	if got, want := faded(r.pal.doneText), float64(base.doneText.R-base.bg.R); math.Abs(got-want) > 2 {
++		t.Errorf("faded done %.0f, want %.0f as when focused", got, want)
++	}
++	var d keyDecoder
++	var got []termEvent
++	d.feed([]byte("\x1b[I\x1b[O"), func(ev termEvent) { got = append(got, ev) })
++	if len(got) != 2 || got[0].focus != 1 || got[1].focus != -1 {
++		t.Fatalf("decoded %+v", got)
++	}
++}
+diff --git a/main.go b/main.go
+index bed6480..714d81c 100644
+--- a/main.go
++++ b/main.go
+@@ -22,7 +22,7 @@ Usage: rexpad [--list NAME] COMMAND [ARGS]
+ Showing the list
+   show [--below] [--ratio PCT] [--theme T]   open the viewer beside your pane (30% by default, no focus change); idempotent
+   hide                                       close the viewer pane
+-  view [--theme terminal|light|dark] [--scale N]
++  view [--theme terminal|light|dark] [--scale N] [--zoom F] [--top]
+                                              run the viewer in this terminal (/ finds, q quits)
+   render -o FILE.png [--width PT] [--height PT] [--scale N] [--theme T]
+                                              write a PNG of the list
+@@ -34,12 +34,13 @@ Writing the whole list
+ 
+ Changing items
+   group TITLE                   add a group (no-op if it exists); later adds go to it
+-  add [-g GROUP] TEXT           add an item (to the last group unless -g); prints its ID
++  add [-g GROUP] [-n NOTE] TEXT add an item (to the last group unless -g); prints its ID
+   start ID                      mark ID active (others active become pending; --also keeps them)
+   done [ID...]                  mark done (no ID: the active items)
+   next                          finish the active item and start the next open one
+   undo ID...                    mark pending
+   edit ID TEXT                  change an item's text
++  note ID [TEXT]                set or clear an item's note (lines shown under it)
+   rm ID...                      delete items
+   progress GROUP PCT|auto       pin a group's ring fill (0-100), or go back to counting items
+ 
+@@ -48,6 +49,9 @@ Markdown checklist for set:
+   - [ ] pending item
+   - [~] active item
+   - [x] done item
++    An indented line under an item is its note, shown under it.
++    An indented "> " line is a detail: hidden until a click on its chevron, or a
++    Ctrl+click on the line above it.
+ 
+ Agent skill
+   skill install [--dir DIR]     install the skill for Claude Code (~/.claude/skills), or into DIR
+@@ -162,10 +166,12 @@ func run(args []string) error {
+ 		fs := flag.NewFlagSet("view", flag.ContinueOnError)
+ 		theme := fs.String("theme", "terminal", "terminal (follow the Rex theme), light, or dark")
+ 		scale := fs.Float64("scale", 0, "device pixels per point (0: from the cell size)")
++		top := fs.Bool("top", false, "stay at the top, and go back there when the list changes, instead of following the active item")
++		zoom := fs.Float64("zoom", defaultZoom(), "multiply the scale, shrinking or growing everything in proportion (default $REXPAD_ZOOM, else 0.92)")
+ 		if err := fs.Parse(args); err != nil {
+ 			return err
+ 		}
+-		return runView(name, viewOptions{theme: *theme, scale: *scale})
++		return runView(name, viewOptions{theme: *theme, scale: *scale, top: *top, zoom: *zoom})
+ 
+ 	case "render":
+ 		fs := flag.NewFlagSet("render", flag.ContinueOnError)
+@@ -283,6 +289,7 @@ func run(args []string) error {
+ 	case "add":
+ 		fs := flag.NewFlagSet("add", flag.ContinueOnError)
+ 		group := fs.String("g", "", "group title (prefix) or 1-based index")
++		note := fs.String("n", "", "note")
+ 		active := fs.Bool("start", false, "add it as the active item")
+ 		if err := fs.Parse(args); err != nil {
+ 			return err
+@@ -312,7 +319,7 @@ func run(args []string) error {
+ 			if *active {
+ 				st = StatusActive
+ 			}
+-			g.Items = append(g.Items, Item{ID: id, Text: text, Status: st})
++			g.Items = append(g.Items, Item{ID: id, Text: text, Status: st, Note: *note})
+ 			return nil
+ 		})
+ 		if err == nil {
+@@ -418,6 +425,23 @@ func run(args []string) error {
+ 			return nil
+ 		})
+ 
++	case "note":
++		if len(args) < 1 {
++			return errors.New("note needs an ID")
++		}
++		ns, err := ids(args[:1])
++		if err != nil {
++			return err
++		}
++		return mutate(func(l *List) error {
++			it := l.find(ns[0])
++			if it == nil {
++				return fmt.Errorf("no item %d", ns[0])
++			}
++			it.Note = strings.Join(args[1:], " ")
++			return nil
++		})
++
+ 	case "rm", "remove", "delete":
+ 		ns, err := ids(args)
+ 		if err != nil {
+@@ -456,3 +480,11 @@ func run(args []string) error {
+ 	}
+ 	return fmt.Errorf("unknown command %q (try rexpad help)", cmd)
+ }
++
++// defaultZoom is $REXPAD_ZOOM when set, else a little smaller than the terminal's own text.
++func defaultZoom() float64 {
++	if v, err := strconv.ParseFloat(os.Getenv("REXPAD_ZOOM"), 64); err == nil && v > 0 {
++		return v
++	}
++	return 0.92
++}
+diff --git a/model.go b/model.go
+index 2f8aa75..f710262 100644
+--- a/model.go
++++ b/model.go
+@@ -23,26 +23,27 @@ type Item struct {
+ 	ID     int    `json:"id"`
+ 	Text   string `json:"text"`
+ 	Status Status `json:"status"`
++	Note   string `json:"note,omitempty"`
+ 
+-	// lines are where Text's wrapped lines start, as byte offsets, for the
+-	// width the list was last wrapped at (see renderer.wrapList); nil is
+-	// one line.
+-	lines []int
++	// lines are its wrapped text and note lines, for the width the list was
++	// last wrapped at (see renderer.wrapList); zero until it is wrapped.
++	lines itemLines
+ }
+ 
+ // extra is how much taller than one line the item is, in points.
+ func (it *Item) extra() float64 {
+-	if len(it.lines) < 2 {
+-		return 0
+-	}
+-	return float64(len(it.lines)-1) * lineH
++	return it.lines.extra()
+ }
+ 
+ type Group struct {
+ 	Title string `json:"title"`
+ 	// Progress overrides the ring's fill (0 to 1). Unset, it's the share of done items.
+ 	Progress *float64 `json:"progress,omitempty"`
+-	Items    []Item   `json:"items"`
++	// Color names the ring's ANSI color ("yellow"); unset, it's the accent.
++	Color string `json:"color,omitempty"`
++	// Folded starts the group folded each time it appears, until the viewer opens it.
++	Folded bool   `json:"folded,omitempty"`
++	Items  []Item `json:"items"`
+ }
+ 
+ type List struct {
+@@ -50,6 +51,8 @@ type List struct {
+ 	NextID int     `json:"next_id"`
+ 
+ 	wrapKey string // the width and scale its items are wrapped for
++	// collapsed holds the groups the viewer has folded, by groupKey.
++	collapsed map[string]bool
+ }
+ 
+ func (g *Group) progress() float64 {
+@@ -71,6 +74,10 @@ func (g *Group) progress() float64 {
+ 	return done / float64(len(g.Items))
+ }
+ 
++// showsRing says whether g's ring is drawn: once anything is under way, or
++// always when the group names a color, since the color carries meaning.
++func (g *Group) showsRing() bool { return g.Color != "" || g.progress() > 0 }
++
+ func clamp01(v float64) float64 {
+ 	if v < 0 {
+ 		return 0
+@@ -221,16 +228,19 @@ var (
+ 	itemRE    = regexp.MustCompile(`^[-*+]\s+\[(.)\]\s+(.*?)\s*$`)
+ 	bulletRE  = regexp.MustCompile(`^[-*+]\s+(.*?)\s*$`)
+ 	idRE      = regexp.MustCompile(`\s*\{#(\d+)\}$`)
++	colorRE   = regexp.MustCompile(`\s*\{([a-z]+)\}$`)
++	foldedRE  = regexp.MustCompile(`\s*\{folded\}$`)
+ )
+ 
+ // parseMarkdown reads a checklist:
+ //
+-//	# Group title
++//	# Group title {yellow}   (an optional ANSI color name for its ring)
++//	# Group title {folded}   (starts folded when it appears; after any color)
+ //	- [ ] pending item
+ //	- [~] active item        ([>] and [/] also mean active)
+ //	- [x] done item
+-//
+-// Indented lines under an item are skipped.
++//	  An indented line under an item is its note.
++//	  An indented "> " line is a detail, hidden until opened in the viewer.
+ func parseMarkdown(src string) (*List, error) {
+ 	l := &List{NextID: 1}
+ 	var cur *Group
+@@ -242,10 +252,26 @@ func parseMarkdown(src string) (*List, error) {
+ 		case trimmed == "":
+ 			continue
+ 		case headingRE.MatchString(trimmed) && !indented:
+-			l.Groups = append(l.Groups, Group{Title: headingRE.FindStringSubmatch(trimmed)[1]})
++			g := Group{Title: headingRE.FindStringSubmatch(trimmed)[1]}
++			if foldedRE.MatchString(g.Title) {
++				g.Title, g.Folded = foldedRE.ReplaceAllString(g.Title, ""), true
++			}
++			if m := colorRE.FindStringSubmatch(g.Title); m != nil {
++				if _, ok := ansiNames[m[1]]; ok {
++					g.Title, g.Color = strings.TrimSpace(g.Title[:len(g.Title)-len(m[0])]), m[1]
++				}
++			}
++			l.Groups = append(l.Groups, g)
+ 			cur, last = &l.Groups[len(l.Groups)-1], nil
+ 		case indented && last != nil:
+-			continue // detail under an item isn't kept
++			note := trimmed
++			if text, ok := detailText(trimmed); ok {
++				note = "> " + text
++			}
++			if last.Note != "" {
++				last.Note += "\n"
++			}
++			last.Note += note
+ 		default:
+ 			text, status := "", StatusPending
+ 			if m := itemRE.FindStringSubmatch(trimmed); m != nil {
+@@ -287,7 +313,14 @@ func (l *List) markdown(withIDs bool) string {
+ 			b.WriteString("\n")
+ 		}
+ 		if g.Title != "" {
+-			fmt.Fprintf(&b, "# %s\n", g.Title)
++			fmt.Fprintf(&b, "# %s", g.Title)
++			if g.Color != "" {
++				fmt.Fprintf(&b, " {%s}", g.Color)
++			}
++			if g.Folded {
++				b.WriteString(" {folded}")
++			}
++			b.WriteString("\n")
+ 		}
+ 		for _, it := range g.Items {
+ 			mark := " "
+@@ -302,6 +335,11 @@ func (l *List) markdown(withIDs bool) string {
+ 				fmt.Fprintf(&b, " {#%d}", it.ID)
+ 			}
+ 			b.WriteString("\n")
++			for _, nl := range strings.Split(it.Note, "\n") {
++				if nl != "" {
++					fmt.Fprintf(&b, "  %s\n", nl)
++				}
++			}
+ 		}
+ 	}
+ 	return b.String()
+diff --git a/pane.go b/pane.go
+index 4e5fa63..ad48408 100644
+--- a/pane.go
++++ b/pane.go
+@@ -56,6 +56,9 @@ type showOptions struct {
+ }
+ 
+ func showPane(name string, opt showOptions) error {
++	if os.Getenv("FM_TASK_ID") != "" {
++		return errors.New("not opening a pane in a firstmate crewmate ($FM_TASK_ID is set): it would keep the task tab open after teardown")
++	}
+ 	if id, ok := viewerOpen(name); ok {
+ 		fmt.Println(id)
+ 		return nil
+@@ -85,11 +88,6 @@ func showPane(name string, opt showOptions) error {
+ 		return errors.New("rex split printed no block ID")
+ 	}
+ 	id := lines[len(lines)-1]
+-	// rex split doesn't apply --ratio yet (the split lands at 50/50), but a
+-	// move does, so re-place the new pane beside its anchor at the ratio.
+-	if b := os.Getenv("REX_BLOCK"); b != "" {
+-		_ = exec.Command("rex", "block", "move", id, opt.split, b, "--ratio", strconv.Itoa(opt.ratio)).Run()
+-	}
+ 	if err := os.MkdirAll(stateDir(), 0o755); err != nil {
+ 		return err
+ 	}
+diff --git a/popover.go b/popover.go
+new file mode 100644
+index 0000000..d54b1e7
+--- /dev/null
++++ b/popover.go
+@@ -0,0 +1,300 @@
++package main
++
++import (
++	"bufio"
++	"bytes"
++	"image"
++	"image/color"
++	"math"
++	"os"
++	"os/exec"
++	"strings"
++)
++
++type popKind int
++
++const (
++	popConfirm popKind = iota
++	popMenu
++)
++
++type popOption struct {
++	label, url string
++	current    bool
++}
++
++// popover is a confirm strip or a dropdown hanging under the link that opened it.
++type popover struct {
++	kind    popKind
++	x, y    float64 // the link's left edge and bottom, in content points
++	prompt  string
++	ok      string
++	url     string
++	opts    []popOption
++	filter  string
++	sel     int
++	loading bool
++	err     string
++}
++
++const (
++	popWidth   = 236.0
++	popPad     = 8.0
++	popRowH    = 22.0
++	popMaxRows = 8
++	popSmall   = 11.5
++	popGap     = 4.0
++)
++
++// newPopover reads a link's title: "menu[:prompt]" opens a dropdown, anything else asks before opening the link.
++func newPopover(lr linkRect) *popover {
++	p := &popover{x: lr.x0, y: lr.y1, url: lr.url}
++	_, title := splitHotkey(lr.title)
++	lr.title = title
++	if lr.title == "menu" || strings.HasPrefix(lr.title, "menu:") {
++		p.kind, p.loading = popMenu, true
++		p.prompt = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(lr.title, "menu"), ":"))
++		return p
++	}
++	p.kind, p.prompt = popConfirm, lr.title
++	p.ok = "OK"
++	if f := strings.Fields(lr.title); len(f) > 0 {
++		p.ok = strings.TrimRight(f[0], "?.,:")
++	}
++	return p
++}
++
++// shown is the menu's options that match the typed filter.
++func (p *popover) shown() []popOption {
++	if p.filter == "" {
++		return p.opts
++	}
++	var out []popOption
++	q := strings.ToLower(p.filter)
++	for _, o := range p.opts {
++		if strings.Contains(strings.ToLower(o.label), q) {
++			out = append(out, o)
++		}
++	}
++	return out
++}
++
++func (p *popover) move(d int) {
++	if n := len(p.shown()); n > 0 {
++		p.sel = max(0, min(n-1, p.sel+d))
++	}
++}
++
++// fill sets the menu's options, starting on the current one.
++func (p *popover) fill(opts []popOption, err string) {
++	p.loading, p.opts, p.err, p.sel = false, opts, err, 0
++	for i, o := range opts {
++		if o.current {
++			p.sel = i
++		}
++	}
++}
++
++// fetchMenu asks $REXPAD_OPEN --menu URL for "label<TAB>url[<TAB>*]" lines, * marking the current one.
++func fetchMenu(url string) ([]popOption, string) {
++	cmd := os.Getenv("REXPAD_OPEN")
++	if cmd == "" {
++		return nil, "no menu handler: set REXPAD_OPEN"
++	}
++	var stderr bytes.Buffer
++	c := exec.Command(cmd, "--menu", url)
++	c.Stderr = &stderr
++	out, err := c.Output()
++	if err != nil {
++		msg := strings.TrimSpace(stderr.String())
++		if msg == "" {
++			msg = err.Error()
++		}
++		return nil, msg
++	}
++	var opts []popOption
++	sc := bufio.NewScanner(bytes.NewReader(out))
++	for sc.Scan() {
++		f := strings.Split(sc.Text(), "\t")
++		if len(f) < 2 || f[0] == "" {
++			continue
++		}
++		opts = append(opts, popOption{label: f[0], url: f[1], current: len(f) > 2 && f[2] == "*"})
++	}
++	if len(opts) == 0 {
++		return nil, "nothing to choose"
++	}
++	return opts, ""
++}
++
++type menuReply struct {
++	pop  *popover
++	opts []popOption
++	err  string
++}
++
++type popRect struct{ x0, y0, x1, y1 float64 }
++
++func (a popRect) has(x, y float64) bool { return x >= a.x0 && x <= a.x1 && y >= a.y0 && y <= a.y1 }
++
++// popLayout is where the popover's parts sit, in content points.
++type popLayout struct {
++	box       popRect
++	prompt    [][]seg
++	ok, no    popRect
++	rows      []popRect
++	first     int
++	filterY   float64
++	message   [][]seg
++	messageY  float64
++	promptTop float64
++}
++
++func (r *renderer) popLayout(p *popover, left, right float64) popLayout {
++	w := popWidth
++	if p.kind == popMenu {
++		face := r.fonts.face(false, 13*r.scale)
++		for _, o := range p.opts {
++			w = math.Max(w, r.measure(face, o.label, tracking*fontSize*r.scale)/r.scale+70)
++		}
++	}
++	w = math.Min(w, right-left)
++	x0 := math.Max(left, math.Min(p.x, right-w))
++	y := p.y + popGap
++	var g popLayout
++	g.promptTop = y + popPad
++	inner := w - 2*popPad
++	if p.prompt != "" {
++		g.prompt = r.wrapSegs([]seg{{text: p.prompt}}, inner)
++	}
++	cur := g.promptTop + float64(len(g.prompt))*lineH
++	switch p.kind {
++	case popConfirm:
++		bw := r.chipWidth(seg{text: p.ok}) + 8
++		nw := r.chipWidth(seg{text: "Cancel"}) + 8
++		g.ok = popRect{x0 + popPad, cur + 2, x0 + popPad + bw, cur + 2 + 2*chipHalfH + 4}
++		g.no = popRect{g.ok.x1 + 6, g.ok.y0, g.ok.x1 + 6 + nw, g.ok.y1}
++		cur = g.ok.y1 + popPad
++	case popMenu:
++		g.filterY = cur + lineH*0.75
++		cur += lineH
++		opts := p.shown()
++		switch {
++		case p.loading || p.err != "" || len(opts) == 0:
++			msg := map[bool]string{true: "Loading", false: "No match"}[p.loading]
++			if p.err != "" {
++				msg = p.err
++			}
++			g.message = r.wrapSegs([]seg{{text: msg}}, inner)
++			g.messageY = cur + lineH*0.75
++			cur += float64(len(g.message)) * lineH
++		default:
++			g.first = max(0, min(p.sel-popMaxRows/2, len(opts)-popMaxRows))
++			for i := g.first; i < len(opts) && i < g.first+popMaxRows; i++ {
++				g.rows = append(g.rows, popRect{x0 + 4, cur, x0 + w - 4, cur + popRowH})
++				cur += popRowH
++			}
++		}
++		cur += popPad
++	}
++	g.box = popRect{x0, y, x0 + w, cur}
++	return g
++}
++
++func (r *renderer) popColors() (box, border, sel color.RGBA) {
++	return mix(r.pal.text, r.pal.bg, 0.9), mix(r.pal.text, r.pal.bg, 0.75), mix(r.pal.accent, r.pal.bg, 0.72)
++}
++
++// drawPopover draws p over the list, scrolled up by offset points.
++func (r *renderer) drawPopover(img *image.RGBA, p *popover, left, right, offset float64) {
++	g := r.popLayout(p, left, right)
++	dy := -offset
++	b := g.box
++	box, border, selBg := r.popColors()
++	r.fillRoundRect(img, b.x0-1, b.y0-1+dy, b.x1+1, b.y1+1+dy, 7, border)
++	r.fillRoundRect(img, b.x0, b.y0+dy, b.x1, b.y1+dy, 6, box)
++	small := r.fonts.face(false, popSmall*r.scale)
++	for i, ln := range g.prompt {
++		base := g.promptTop + baselineOffset + lineH/2 + float64(i)*lineH + dy
++		col := r.pal.text
++		if p.kind == popMenu {
++			col = r.pal.doneText
++		}
++		r.segs(img, &Item{}, ln, b.x0+popPad, base, b.x1-popPad, col, nil, nil, 0)
++	}
++	switch p.kind {
++	case popConfirm:
++		ok := seg{text: p.ok, chip: chipFill}
++		no := seg{text: "Cancel", chip: chipOutline}
++		mid := func(a popRect) float64 { return (a.y0+a.y1)/2 + baselineOffset + dy }
++		r.pill(img, ok, g.ok.x0+4, mid(g.ok), r.pal.accent)
++		r.pill(img, no, g.no.x0+4, mid(g.no), r.pal.doneText)
++		r.textFace(img, "enter · esc", g.no.x1+8, mid(g.no)-1, small, r.pal.doneText, 0)
++	case popMenu:
++		filter, fcol := p.filter, r.pal.text
++		if filter == "" {
++			filter, fcol = "type to filter", r.pal.doneText
++		}
++		r.textFace(img, filter, b.x0+popPad, g.filterY+dy, small, fcol, 0)
++		r.fillRect(img, b.x0+popPad, g.filterY+5+dy, b.x1-popPad, g.filterY+6+dy, border)
++		switch opts := p.shown(); {
++		case len(g.message) > 0:
++			col := r.pal.doneText
++			if p.err != "" {
++				col = r.pal.groupColor("red")
++			}
++			for i, ln := range g.message {
++				r.segs(img, &Item{}, ln, b.x0+popPad, g.messageY+float64(i)*lineH+dy, b.x1, col, nil, nil, 0)
++			}
++		default:
++			face := r.fonts.face(false, 13*r.scale)
++			for i, rc := range g.rows {
++				o := opts[g.first+i]
++				if g.first+i == p.sel {
++					r.fillRoundRect(img, rc.x0, rc.y0+dy, rc.x1, rc.y1+dy, 5, selBg)
++				}
++				base := (rc.y0+rc.y1)/2 + 4.5 + dy
++				tail := 0.0
++				if o.current {
++					tail = r.measure(small, "current", tracking*fontSize*r.scale)/r.scale + 6
++					r.textFace(img, "current", rc.x1-6-tail+6, base, small, r.pal.meta, 0)
++				}
++				r.textFace(img, o.label, rc.x0+6, base, face, r.pal.text, 0)
++			}
++		}
++	}
++}
++
++type popAction int
++
++const (
++	popOutside popAction = iota
++	popInside
++	popOK
++	popCancel
++	popPick
++)
++
++// popHit says what a click at content point (x, y) does to p, and which option it picks.
++func (r *renderer) popHit(p *popover, left, right, x, y float64) (popAction, int) {
++	g := r.popLayout(p, left, right)
++	if !g.box.has(x, y) {
++		return popOutside, 0
++	}
++	switch p.kind {
++	case popConfirm:
++		if g.ok.has(x, y) {
++			return popOK, 0
++		}
++		if g.no.has(x, y) {
++			return popCancel, 0
++		}
++	case popMenu:
++		for i, rc := range g.rows {
++			if rc.has(x, y) {
++				return popPick, g.first + i
++			}
++		}
++	}
++	return popInside, 0
++}
+diff --git a/render.go b/render.go
+index 59623d5..6661bcf 100644
+--- a/render.go
++++ b/render.go
+@@ -41,7 +41,7 @@ const (
+ 	dividerOffset = 15.0 // top of the divider below the header center
+ 	firstItemGap  = 38.0 // header center to first item center
+ 	itemPitch     = 28.0
+-	lineH         = 18.0 // between a wrapped item's lines
++	lineH         = 19.0 // between a wrapped item's lines
+ 	groupGap      = 57.0 // last item center to next header center
+ 	emptyGroupGap = 48.0 // header center to next header center when a group has no items
+ 
+@@ -54,7 +54,11 @@ const (
+ )
+ 
+ type palette struct {
++	cursor                                                           color.RGBA // the terminal's cursor color; zero alpha means the accent
+ 	bg, title, text, doneText, divider, box, accent, activeBg, check color.RGBA
++	meta                                                             color.RGBA    // `meta` spans
++	note                                                             color.RGBA    // note lines; zero means noteColor's default
++	ansi                                                             [8]color.RGBA // red..white at 1..7, for group colors
+ }
+ 
+ var lightPalette = palette{
+@@ -176,6 +180,9 @@ type renderer struct {
+ 	// through. Its palette should be seeThrough, and tints are see-through
+ 	// accent instead of mixed colors.
+ 	clear bool
++	// expanded holds the detail keys the viewer has opened.
++	expanded map[string]bool
++	pop      *popover
+ }
+ 
+ // premul is c (opaque) at opacity a, premultiplied as image.RGBA wants.
+@@ -226,6 +233,7 @@ type row struct {
+ 	extra  float64 // how much taller than one line it is: its wrapped lines
+ 	group  *Group
+ 	item   *Item
++	folded bool // a header whose items the viewer has folded away
+ }
+ 
+ func layout(l *List) (rows []row, height float64) { return layoutVis(l, nil) }
+@@ -268,11 +276,12 @@ func layoutOpen(l *List, open []float64) (rows []row, height float64) {
+ 		if g.Title != "" {
+ 			head = w(len(rows))
+ 			// A folding header rises a little into the gap above it.
+-			rows = append(rows, row{kind: rowHeader, center: y - (1-head)*itemPitch/2, group: g})
++			rows = append(rows, row{kind: rowHeader, center: y - (1-head)*itemPitch/2, group: g, folded: l.collapsed[groupKey(g.Title)]})
+ 			if head > 0 {
+ 				bottom = math.Max(bottom, rows[len(rows)-1].center+(itemPitch/2)*head+marginBot)
+ 			}
+ 		}
++		folded := l.collapsed[groupKey(g.Title)]
+ 		// Items stack from the top of the first item's slot.
+ 		cursor := y + firstItemGap - itemPitch/2
+ 		if g.Title == "" {
+@@ -280,6 +289,9 @@ func layoutOpen(l *List, open []float64) (rows []row, height float64) {
+ 		}
+ 		sum, room := 0.0, 0.0 // how many items show, and the room they take
+ 		for ii := range g.Items {
++			if folded {
++				break
++			}
+ 			wi := w(len(rows))
+ 			it := &g.Items[ii]
+ 			ex := it.extra()
+@@ -398,6 +410,9 @@ func (r *renderer) Render(l *List, widthPx, heightPx int, offset float64) *image
+ 	if g := r.ring; g != nil && g.alpha > 0 {
+ 		r.outline(img, left, right, g.y-offset, g.extra, g.grow, g.alpha)
+ 	}
++	if r.pop != nil {
++		r.drawPopover(img, r.pop, left, right, offset)
++	}
+ 	if r.empty != "" && r.emptyAlpha > 0 {
+ 		col := premul(r.pal.doneText, r.emptyAlpha)
+ 		r.text(img, r.empty, marginLeft+textX, marginTop+baselineOffset-offset, false, col, 0)
+@@ -416,22 +431,27 @@ func (r *renderer) row(img *image.RGBA, i int, rw row, left, right, cy float64)
+ 		show := r.iconShow(rw.group)
+ 		edge := left + iconCenterX - iconRadius
+ 		if show > 0 {
+-			r.groupIcon(img, edge+iconRadius*show, cy, rw.group.progress(), show)
++			r.groupIcon(img, edge+iconRadius*show, cy, rw.group.progress(), show, r.pal.groupColor(rw.group.Color))
+ 		}
+ 		tx := edge + 0.25 + show*(left+titleX-edge-0.25)
+-		r.textMarked(img, rw.group.Title, tx, cy+baselineOffset, true, r.pal.title, right-tx, r.marks[i])
++		end, _ := r.textMarked(img, rw.group.Title, tx, cy+baselineOffset, true, r.pal.title, right-tx, r.marks[i])
++		if rw.group.Title != "" {
++			r.chevron(img, tx+end+chevronGap+chevronSize/2, cy, !rw.folded, r.pal.doneText)
++		}
+ 		r.fillRect(img, left, cy+dividerOffset, right, cy+dividerOffset+1, r.pal.divider)
+ 	case rowItem:
+-		r.item(img, rw.item, left, right, cy, r.marks[i])
++		r.item(img, rw.item, left, right, cy, r.marks[i], r.pal.groupColor(rw.group.Color))
+ 	}
+ }
+ 
+-func (r *renderer) item(img *image.RGBA, it *Item, left, right, cy float64, marks []span) {
++func (r *renderer) item(img *image.RGBA, it *Item, left, right, cy float64, marks []span, ring color.RGBA) {
+ 	ex := it.extra()
+ 	if it.Status == StatusActive {
+ 		r.fillRoundRect(img, left-activeInset, cy-itemPitch/2+2, right+activeInset, cy+itemPitch/2-2+ex, 6, r.pal.activeBg)
+ 	}
+ 
++	r.cards(img, it, it.lines, left, right, cy)
++
+ 	bx, by := left+boxCenter-boxSize/2, cy-boxSize/2
+ 	box := roundRect(bx, by, bx+boxSize, by+boxSize, boxRadius)
+ 	hole := roundRect(bx+boxStroke, by+boxStroke, bx+boxSize-boxStroke, by+boxSize-boxStroke, boxRadius-boxStroke)
+@@ -442,31 +462,24 @@ func (r *renderer) item(img *image.RGBA, it *Item, left, right, cy float64, mark
+ 	case StatusActive:
+ 		r.fillRing(img, box, hole, r.pal.accent)
+ 	default:
+-		r.fillRing(img, box, hole, r.pal.box)
++		if r.clear {
++			ring = premul(ring, 0.8)
++		} else {
++			ring = mix(ring, r.pal.bg, 0.2)
++		}
++		r.fillRing(img, box, hole, ring)
+ 	}
+ 
+ 	col := r.pal.text
+ 	if it.Status == StatusDone {
+ 		col = r.pal.doneText
+ 	}
+-	tx := left + textX
+-	// The wrapped lines, each with the find highlights that fall in it.
+-	lines, starts := itemLines(it)
+-	for i, line := range lines {
+-		a := starts[i]
+-		var lm []span
+-		for _, m := range marks {
+-			s, e := max(m.start, a), min(m.end, a+len(line))
+-			if s < e {
+-				lm = append(lm, span{s - a, e - a, m.current})
+-			}
+-		}
+-		r.textMarked(img, line, tx, cy+baselineOffset+float64(i)*lineH, false, col, 0, lm)
+-	}
+-	// The working dots follow the last line.
++	// The working dots follow the last line of text, which wraps short of them.
+ 	if show := r.spinShow(it); show > 0 && r.dots {
+-		r.workingDots(img, r.dotsX(it, right, show), cy+ex, r.dotsPhase, show)
++		x, dy := r.dotsAt(it, it.lines, left)
++		r.workingDots(img, x, cy+dy, r.dotsPhase, show)
+ 	}
++	r.itemText(img, it, it.lines, left, right, cy, col, marks)
+ }
+ 
+ // --- text ---------------------------------------------------------------
+@@ -553,6 +566,14 @@ func (r *renderer) measure(face font.Face, s string, track float64) float64 {
+ 	var w fixed.Int26_6
+ 	prev := rune(-1)
+ 	for _, c := range s {
++		if c == variationSelector16 {
++			continue
++		}
++		if em := r.emoji(face, c); em != nil {
++			w += emojiAdvance(em)
++			prev = -1
++			continue
++		}
+ 		if prev >= 0 {
+ 			w += face.Kern(prev, c)
+ 		}
+@@ -690,12 +711,12 @@ func (r *renderer) fillCircle(img *image.RGBA, cx, cy, rad float64, col color.RG
+ 
+ // groupIcon draws the progress ring with a pie filled clockwise from 12
+ // o'clock. show (0 to 1) grows and fades it in.
+-func (r *renderer) groupIcon(img *image.RGBA, cx, cy, progress, show float64) {
++func (r *renderer) groupIcon(img *image.RGBA, cx, cy, progress, show float64, base color.RGBA) {
+ 	k := show // it grows from nothing
+ 	a := math.Min(1, show*1.5)
+-	col := premul(r.pal.accent, a)
++	col := premul(base, a)
+ 	if !r.clear && a < 1 {
+-		col = mix(r.pal.accent, r.pal.bg, 1-a)
++		col = mix(base, r.pal.bg, 1-a)
+ 	}
+ 	r.fillRing(img, arc(nil, cx, cy, iconRadius*k, 0, 2*math.Pi), arc(nil, cx, cy, (iconRadius-iconRingWidth)*k, 0, 2*math.Pi), col)
+ 	switch {
+@@ -735,7 +756,7 @@ func (r *renderer) iconShow(g *Group) float64 {
+ 			return v
+ 		}
+ 	}
+-	if g.progress() > 0 {
++	if g.showsRing() {
+ 		return 1
+ 	}
+ 	return 0
+diff --git a/skills/rexpad/SKILL.md b/skills/rexpad/SKILL.md
+index 3602f45..030ba15 100644
+--- a/skills/rexpad/SKILL.md
++++ b/skills/rexpad/SKILL.md
+@@ -33,6 +33,9 @@ rexpad show
+ 
+ - `# Heading` starts a group. Group by phase or area; one group is fine.
+ - `- [ ]` pending, `- [~]` active (working on it now), `- [x]` done.
++- An indented line under an item is a note, shown under it. An indented
++  `> ` line is a detail, hidden until the user opens it with a click on its
++  chevron or a Ctrl+click on the line above it.
+ - `show` opens the pane without taking focus and is idempotent: calling it
+   again when it's already open does nothing.
+ 
+diff --git a/spans.go b/spans.go
+new file mode 100644
+index 0000000..13f8a59
+--- /dev/null
++++ b/spans.go
+@@ -0,0 +1,310 @@
++package main
++
++import (
++	"image"
++	"image/color"
++	"regexp"
++	"strings"
++	"unicode/utf8"
++)
++
++// {{text}} outlined pill, {{text:color}} in a theme color, {{text:color!}} filled, {{text:color.}} colored text.
++type chipKind int
++
++const (
++	chipNone chipKind = iota
++	chipOutline
++	chipFill
++	chipText
++)
++
++// Note line sigils: ": " quiet monospace meta, "| " plain, "* " full text color; none get a bullet.
++type lineStyle int
++
++const (
++	styleNote lineStyle = iota
++	styleMeta
++	stylePlain
++	styleStrong
++)
++
++const (
++	chipFontSize = 11.5
++	chipPadX     = 6.0
++	chipHalfH    = 8.5
++	chipGap      = 2.0 // room a pill keeps beside its neighbors
++	monoFontSize = 11.0
++	rightGap     = 8.0 // wrapped text to the right-aligned part
++	quoteBar     = 2.0
++	quoteAlpha   = 0.07
++)
++
++var chipRE = regexp.MustCompile(`\{\{([^{}]+)\}\}`)
++
++// parseChip reads a chip's inside: its text, kind and color name.
++func parseChip(inner string) seg {
++	sg := seg{text: inner, chip: chipOutline}
++	i := strings.LastIndex(inner, ":")
++	if i < 0 {
++		return sg
++	}
++	spec := inner[i+1:]
++	kind := chipOutline
++	switch {
++	case strings.HasSuffix(spec, "!"):
++		kind, spec = chipFill, spec[:len(spec)-1]
++	case strings.HasSuffix(spec, "."):
++		kind, spec = chipText, spec[:len(spec)-1]
++	}
++	if _, ok := ansiNames[spec]; !ok && spec != "" {
++		return sg
++	}
++	sg.text, sg.chip, sg.color = inner[:i], kind, spec
++	return sg
++}
++
++// chipSegs splits {{chips}} out of plain text.
++func chipSegs(s string) []seg {
++	var out []seg
++	at := 0
++	for _, m := range chipRE.FindAllStringSubmatchIndex(s, -1) {
++		if m[0] > at {
++			out = append(out, seg{text: s[at:m[0]]})
++		}
++		out = append(out, parseChip(s[m[2]:m[3]]))
++		at = m[1]
++	}
++	if at < len(s) {
++		out = append(out, seg{text: s[at:]})
++	}
++	return out
++}
++
++// lineSigil reads a note line's style sigil.
++func lineSigil(s string) (string, lineStyle) {
++	switch {
++	case strings.HasPrefix(s, ": "):
++		return s[2:], styleMeta
++	case strings.HasPrefix(s, "| "):
++		return s[2:], stylePlain
++	case strings.HasPrefix(s, "* "):
++		return s[2:], styleStrong
++	}
++	return s, styleNote
++}
++
++// splitRight cuts a line at its first tab into the wrapped part and the right-aligned part.
++func splitRight(s string) (string, string) {
++	if i := strings.IndexByte(s, '\t'); i >= 0 {
++		return strings.TrimSpace(s[:i]), strings.TrimSpace(s[i+1:])
++	}
++	return s, ""
++}
++
++var linkTitleRE = regexp.MustCompile(`\s+"[^"]*"\)`)
++
++// keyText is a line as a detail key sees it: no sigil, right-aligned part, chips or link titles, so live status never closes a detail.
++func keyText(s string) string {
++	s, _ = lineSigil(s)
++	s, _ = splitRight(s)
++	s = chipRE.ReplaceAllString(s, "")
++	s = linkTitleRE.ReplaceAllString(s, ")")
++	return strings.Join(strings.Fields(s), " ")
++}
++
++func asMono(segs []seg) []seg {
++	for i := range segs {
++		segs[i].mono = true
++	}
++	return segs
++}
++
++// chipColor is a chip's color: its named theme color, else the line's.
++func (r *renderer) chipColor(sg seg, line color.RGBA) color.RGBA {
++	if sg.color == "" {
++		return line
++	}
++	return r.pal.groupColor(sg.color)
++}
++
++// round says a chip is one glyph, drawn as a circle with the glyph centered.
++func round(sg seg) bool { return utf8.RuneCountInString(sg.text) == 1 }
++
++// chipWidth is a pill's advance in points, its padding and gap included.
++func (r *renderer) chipWidth(sg seg) float64 {
++	if round(sg) {
++		return 2*chipHalfH + chipGap
++	}
++	face := r.fonts.face(false, chipFontSize*r.scale)
++	return r.measure(face, sg.text, tracking*fontSize*r.scale)/r.scale + 2*chipPadX + chipGap
++}
++
++// segFace is the face a segment's text is drawn in.
++func (r *renderer) segFace(sg seg) fontFaceKind {
++	switch {
++	case sg.chip == chipOutline || sg.chip == chipFill:
++		return faceChip
++	case sg.mono:
++		return faceMono
++	case sg.meta:
++		return faceMeta
++	}
++	return faceText
++}
++
++type fontFaceKind int
++
++const (
++	faceText fontFaceKind = iota
++	faceMeta
++	faceMono
++	faceChip
++)
++
++// segWidth is a segment's advance in points.
++func (r *renderer) segWidth(sg seg) float64 {
++	track := tracking * fontSize * r.scale
++	switch r.segFace(sg) {
++	case faceChip:
++		return r.chipWidth(sg)
++	case faceMono:
++		return r.measure(r.fonts.monoFace(monoFontSize*r.scale), sg.text, track) / r.scale
++	case faceMeta:
++		return r.measure(r.fonts.italicFace(metaFontSize*r.scale), sg.text, track) / r.scale
++	}
++	return r.measure(r.fonts.face(false, fontSize*r.scale), sg.text, track) / r.scale
++}
++
++func (r *renderer) segsWidth(segs []seg) float64 {
++	w := 0.0
++	for _, sg := range segs {
++		w += r.segWidth(sg)
++	}
++	return w
++}
++
++// pill draws a chip's pill with its left edge at x on baseline base and returns its advance.
++func (r *renderer) pill(img *image.RGBA, sg seg, x, base float64, col color.RGBA) float64 {
++	w := r.chipWidth(sg)
++	if img == nil {
++		return w
++	}
++	cy := base - baselineOffset
++	x0, x1 := x+chipGap/2, x+w-chipGap/2
++	y0, y1 := cy-chipHalfH, cy+chipHalfH
++	text := col
++	if sg.chip == chipFill {
++		r.fillRoundRect(img, x0, y0, x1, y1, chipHalfH, col)
++		text = r.pal.bg
++		text.A = 255
++	} else {
++		outer := roundRect(x0, y0, x1, y1, chipHalfH)
++		inner := roundRect(x0+1, y0+1, x1-1, y1-1, chipHalfH-1)
++		r.fillRing(img, outer, inner, col)
++	}
++	face := r.fonts.face(false, chipFontSize*r.scale)
++	switch {
++	case sg.text == "▶":
++		h := chipHalfH * 0.42
++		cx := (x0+x1)/2 + h*0.18
++		p := r.path(img)
++		p.poly([][2]float64{{cx - h*0.8, cy - h}, {cx + h, cy}, {cx - h*0.8, cy + h}})
++		p.fill(text)
++	case sg.text == "💬":
++		h := chipHalfH * 0.48
++		cx := (x0 + x1) / 2
++		p := r.path(img)
++		p.poly(roundRect(cx-h, cy-h*0.8, cx+h, cy+h*0.42, h*0.38))
++		p.poly([][2]float64{{cx - h*0.5, cy + h*0.3}, {cx - h*0.72, cy + h*0.95}, {cx - h*0.02, cy + h*0.3}})
++		p.fill(text)
++	case round(sg):
++		gw := r.measure(face, sg.text, tracking*fontSize*r.scale) / r.scale
++		r.textFace(img, sg.text, (x0+x1)/2-gw/2, cy+4, face, text, 0)
++	default:
++		r.textFace(img, sg.text, x0+chipPadX-chipGap/2, cy+4, face, text, 0)
++	}
++	return w
++}
++
++// quoteBlock shades one detail line's band and draws its left bar, so a run of them reads as one quote.
++func (r *renderer) quoteBlock(img *image.RGBA, x, right, base float64) {
++	if img == nil {
++		return
++	}
++	top := base - baselineOffset - lineH/2
++	bg := mix(r.pal.text, r.pal.bg, 1-quoteAlpha)
++	if r.clear {
++		bg = premul(r.pal.text, quoteAlpha)
++	}
++	r.fillRect(img, x, top, right, top+lineH, bg)
++	r.fillRect(img, x, top, x+quoteBar, top+lineH, r.pal.meta)
++}
++
++const (
++	cardAlpha = 0.045
++	cardInset = 2.5 // keeps neighboring cards apart
++	cardBar   = 2.0
++	cardRad   = 6.0
++)
++
++// blockColor is a card's bar color: its status line's color, else its status dot's, else gray.
++func (r *renderer) blockColor(subs []subLine) color.RGBA {
++	for _, sl := range subs {
++		if sl.style != stylePlain {
++			continue
++		}
++		for _, sg := range sl.segs {
++			if sg.chip == chipText && sg.color != "" {
++				return r.pal.groupColor(sg.color)
++			}
++		}
++	}
++	for _, sl := range subs {
++		for _, sg := range sl.segs {
++			if sg.chip == chipText && strings.TrimSpace(sg.text) == "●" && sg.color != "" {
++				return r.pal.groupColor(sg.color)
++			}
++		}
++	}
++	return r.pal.doneText
++}
++
++// card draws one see-through card from top to bottom with a bar in col down its left edge.
++func (r *renderer) card(img *image.RGBA, x0, top, x1, bottom float64, col color.RGBA) {
++	if img == nil {
++		return
++	}
++	bg := mix(r.pal.text, r.pal.bg, 1-cardAlpha)
++	if r.clear {
++		bg = premul(r.pal.text, cardAlpha)
++	}
++	top, bottom = top+cardInset, bottom-cardInset
++	r.fillRoundRect(img, x0, top, x1, bottom, cardRad, bg)
++	r.fillRect(img, x0, top, x0+cardBar, bottom, col)
++}
++
++// cards draws a card behind each "* " task block, or behind the whole item when its notes open with a meta line.
++func (r *renderer) cards(img *image.RGBA, it *Item, il itemLines, left, right, cy float64) {
++	lineTop := func(i int) float64 { return cy - lineH/2 + float64(i)*lineH }
++	start := -1
++	flush := func(end int) {
++		if start >= 0 {
++			r.card(img, left+textX-6, lineTop(len(il.main)+start), right+4, lineTop(len(il.main)+end), r.blockColor(il.subs[start:end]))
++		}
++	}
++	strong := false
++	for i, sl := range il.subs {
++		if sl.style == styleStrong && !sl.cont {
++			flush(i)
++			start, strong = i, true
++		}
++	}
++	if strong {
++		flush(len(il.subs))
++		return
++	}
++	if len(il.subs) > 0 && il.subs[0].style == styleMeta && il.subs[0].depth == 0 {
++		top := cy - itemPitch/2
++		r.card(img, left-activeInset+2, top, right+4, lineTop(len(il.main)+len(il.subs))+(itemPitch-lineH)/2, r.blockColor(il.subs))
++	}
++}
+diff --git a/spans_test.go b/spans_test.go
+new file mode 100644
+index 0000000..0873afd
+--- /dev/null
++++ b/spans_test.go
+@@ -0,0 +1,237 @@
++package main
++
++import (
++	"image/color"
++	"testing"
++)
++
++func TestParseChipKinds(t *testing.T) {
++	cases := []struct {
++		in    string
++		text  string
++		kind  chipKind
++		color string
++	}{
++		{"To Do", "To Do", chipOutline, ""},
++		{"TE Review:cyan", "TE Review", chipOutline, "cyan"},
++		{"Merge:green!", "Merge", chipFill, "green"},
++		{"→ ready:green.", "→ ready", chipText, "green"},
++		{"●:.", "●", chipText, ""},
++		{"CI: 3 failing", "CI: 3 failing", chipOutline, ""},
++	}
++	for _, c := range cases {
++		got := parseChip(c.in)
++		if got.text != c.text || got.chip != c.kind || got.color != c.color {
++			t.Errorf("parseChip(%q) = %q %d %q", c.in, got.text, got.chip, got.color)
++		}
++	}
++}
++
++func TestLinkTitleAndChipLabel(t *testing.T) {
++	segs := parseSegs(`[{{Merge:green!}}](https://x.invalid/m "Merge #1?") and [{{●:cyan.}} TE Review](https://x.invalid/s "menu:Move")`)
++	if len(segs) != 4 {
++		t.Fatalf("segs: %+v", segs)
++	}
++	if segs[0].chip != chipFill || segs[0].url != "https://x.invalid/m" || segs[0].title != "Merge #1?" {
++		t.Fatalf("merge chip: %+v", segs[0])
++	}
++	if segs[2].chip != chipText || segs[3].text != " TE Review" || segs[3].title != "menu:Move" {
++		t.Fatalf("status link: %+v %+v", segs[2], segs[3])
++	}
++}
++
++func TestSigilsRightPartAndQuotes(t *testing.T) {
++	l, err := parseMarkdown("# G\n- [ ] mate\n  * 2. slug\t[{{Merge:green!}}](https://x.invalid/m \"Merge?\")\n  : 25056 · {{CI ✓:green.}}\n  | {{→ ready:green.}}\n  > checks pass\n")
++	if err != nil {
++		t.Fatal(err)
++	}
++	it := &l.Groups[0].Items[0]
++	one := func(segs []seg, _ float64) [][]seg { return [][]seg{segs} }
++	il := buildLines(it, nil, one)
++	if len(il.subs) != 3 {
++		t.Fatalf("collapsed subs: %+v", il.subs)
++	}
++	name, meta, ctx := il.subs[0], il.subs[1], il.subs[2]
++	if name.style != styleStrong || name.toggle == "" || len(name.right) != 1 || segsText(name.segs) != "2. slug" {
++		t.Fatalf("name line: %+v", name)
++	}
++	if meta.style != styleMeta || !meta.segs[0].mono || meta.toggle != "" {
++		t.Fatalf("meta line: %+v", meta)
++	}
++	if ctx.style != stylePlain || ctx.toggle != "" {
++		t.Fatalf("status line: %+v", ctx)
++	}
++	il = buildLines(it, map[string]bool{name.toggle: true}, one)
++	if last := il.subs[len(il.subs)-1]; !last.detail || last.depth != 1 {
++		t.Fatalf("detail line: %+v", last)
++	}
++}
++
++func TestDetailKeyIgnoresLiveChips(t *testing.T) {
++	it := &Item{Text: "mate"}
++	a := detailKey(it, "* 2. slug\t[{{Merge:green!}}](https://x.invalid/m \"Merge?\")")
++	b := detailKey(it, "* 3. slug {{CI ✗:red.}}\t[{{Fix CI:red}}](https://x.invalid/f \"Fix CI?\")")
++	if a != b {
++		t.Fatalf("key changed with status: %q vs %q", a, b)
++	}
++}
++
++func TestPopoverFromTitle(t *testing.T) {
++	p := newPopover(linkRect{url: "https://x.invalid/m", title: "Merge #1698 into develop?"})
++	if p.kind != popConfirm || p.ok != "Merge" || p.prompt != "Merge #1698 into develop?" {
++		t.Fatalf("confirm: %+v", p)
++	}
++	p = newPopover(linkRect{url: "https://x.invalid/s", title: "menu:Move IHRWEB-1 to"})
++	if p.kind != popMenu || !p.loading || p.prompt != "Move IHRWEB-1 to" {
++		t.Fatalf("menu: %+v", p)
++	}
++	p.fill([]popOption{{"To Do", "a", false}, {"TE Review", "b", true}, {"Ready to Merge", "c", false}}, "")
++	if p.sel != 1 {
++		t.Fatalf("starts on current: %d", p.sel)
++	}
++	p.filter = "ready"
++	if got := p.shown(); len(got) != 1 || got[0].url != "c" {
++		t.Fatalf("filter: %+v", got)
++	}
++}
++
++func TestMetaLinesWrapInsteadOfOverflowing(t *testing.T) {
++	fonts, err := loadFonts()
++	if err != nil {
++		t.Fatal(err)
++	}
++	r := &renderer{fonts: fonts, scale: 2, pal: darkPalette}
++	segs := asMono(parseSegs("25056 · #1698 · {{●:cyan.}} TE Review · Chitra · 12.12.0 · {{CI ✓:green.}} · {{✓✓:green.}}"))
++	maxW := 340 - marginRight - marginLeft - textX - subIndent
++	lines := r.wrapSegs(segs, maxW)
++	if len(lines) < 2 {
++		t.Fatalf("expected a wrap: %d lines", len(lines))
++	}
++	for _, ln := range lines {
++		if w := r.segsWidth(ln); w > maxW+0.5 {
++			t.Fatalf("line %q is %.1f wide, room %.1f", segsText(ln), w, maxW)
++		}
++		if segsText(ln[len(ln)-1:]) == "·" || segsText(ln[:1]) == "·" {
++			t.Fatalf("line ends on a separator: %q", segsText(ln))
++		}
++	}
++}
++
++func TestTextCursorLines(t *testing.T) {
++	fonts, err := loadFonts()
++	if err != nil {
++		t.Fatal(err)
++	}
++	l, err := parseMarkdown("# Needs your call · 2 {yellow}\n- [ ] sm-inferno · `sonnet5.5/med`\n  * 2. slug\t[{{Merge:green!}}](https://x.invalid/m \"Merge?\")\n  : 25056 · [#1698](https://x.invalid/pr)\n  > why it waits\n")
++	if err != nil {
++		t.Fatal(err)
++	}
++	r := &renderer{fonts: fonts, scale: 2, pal: darkPalette, expanded: map[string]bool{}}
++	r.wrapList(l, 340-marginRight)
++	ls := r.textLines(l, 340)
++	if len(ls) != 4 {
++		t.Fatalf("lines: %d", len(ls))
++	}
++	if ls[0].runs[0].text != "Needs your call · 2" || ls[2].toggle == "" {
++		t.Fatalf("heading or chevron line: %+v", ls)
++	}
++	cs := r.cells(ls[2])
++	last := cs[len(cs)-1]
++	if ls[2].runs[last.run].url != "https://x.invalid/m" || last.r != 0 {
++		t.Fatalf("the pill is one cell at the end: %+v", last)
++	}
++	if got := wordStep(r.cells(ls[3]), 0, 1); got <= 0 {
++		t.Fatalf("w skips the first word: %d", got)
++	}
++	if c := nearestCol(cs, cs[2].x+0.1); c != 2 {
++		t.Fatalf("nearest col: %d", c)
++	}
++	if i := lineAt(ls, ls[3].base-baselineOffset+2); i != 3 {
++		t.Fatalf("line at: %d", i)
++	}
++}
++
++func TestCardBarColor(t *testing.T) {
++	r := &renderer{pal: darkPalette}
++	l, err := parseMarkdown("# G\n- [ ] mate\n  * 2. slug\n  : {{●:cyan.}} TE Review · {{inferno:magenta.}}\n  | {{→ ready:green.}}\n- [ ] Ticket title\n  : 24966 · {{●:.}} To Do · {{inferno:magenta.}}\n")
++	if err != nil {
++		t.Fatal(err)
++	}
++	one := func(segs []seg, _ float64) [][]seg { return [][]seg{segs} }
++	task := buildLines(&l.Groups[0].Items[0], nil, one)
++	if got := r.blockColor(task.subs); got != r.pal.groupColor("green") {
++		t.Fatalf("task bar follows its status line: %v", got)
++	}
++	ticket := buildLines(&l.Groups[0].Items[1], nil, one)
++	if got := r.blockColor(ticket.subs); got != r.pal.doneText {
++		t.Fatalf("a To Do ticket's bar is gray, not the component's color: %v", got)
++	}
++}
++
++func TestFoldedGroupHidesItems(t *testing.T) {
++	l, err := parseMarkdown("# Tickets · 2 {blue}\n- [ ] a\n- [ ] b\n# Done · 1 {green}\n- [x] c\n")
++	if err != nil {
++		t.Fatal(err)
++	}
++	open, _ := layout(l)
++	l.collapsed = map[string]bool{groupKey("Tickets · 3"): true}
++	shut, _ := layout(l)
++	if len(open) != 5 || len(shut) != 3 || !shut[0].folded || shut[1].kind != rowHeader {
++		t.Fatalf("rows open %d, folded %d: %+v", len(open), len(shut), shut)
++	}
++}
++
++func TestHotkeyFindsItsBlock(t *testing.T) {
++	fonts, err := loadFonts()
++	if err != nil {
++		t.Fatal(err)
++	}
++	l, err := parseMarkdown("# G\n- [ ] sm-inferno\n  * 2. one\t[{{💬:blue}}](https://x.invalid/chat?t=one \"[c]\")\n  : 25056\n  * 3. two\t[{{💬:blue}}](https://x.invalid/chat?t=two \"[c]\")\n  : 25058\n")
++	if err != nil {
++		t.Fatal(err)
++	}
++	r := &renderer{fonts: fonts, scale: 2, pal: darkPalette, expanded: map[string]bool{}}
++	r.wrapList(l, 340-marginRight)
++	ls := r.textLines(l, 340)
++	for line, want := range map[int]string{1: "https://x.invalid/chat?t=one", 3: "https://x.invalid/chat?t=one", 5: "https://x.invalid/chat?t=two"} {
++		if run, ok := hotkeyRun(ls, line, 'c'); !ok || run.url != want {
++			t.Errorf("line %d: got %q", line, run.url)
++		}
++	}
++	if _, ok := hotkeyRun(ls, 0, 'c'); ok {
++		t.Error("the heading has no chat")
++	}
++}
++
++func TestCursorColorFromTerminal(t *testing.T) {
++	var tc termColors
++	tc.apply("10;rgb:a3a3/b8b8/c6c6")
++	tc.apply("11;rgb:0f0f/1414/1919")
++	tc.apply("4;4;rgb:a3a3/b8b8/c6c6")
++	if !tc.apply("12;rgb:a7a7/cfcf/afaf") || tc.cursor != rgb(0xa7, 0xcf, 0xaf) {
++		t.Fatalf("cursor reply: %v", tc.cursor)
++	}
++	r := &renderer{pal: tc.palette("terminal")}
++	if r.cursorColor() != rgb(0xa7, 0xcf, 0xaf) {
++		t.Fatalf("cursor color: %v", r.cursorColor())
++	}
++	r.pal.cursor = color.RGBA{}
++	if r.cursorColor() != r.pal.accent {
++		t.Fatal("no reported cursor falls back to the accent")
++	}
++}
++
++func TestSplitHotkey(t *testing.T) {
++	if k, rest := splitHotkey("[z] Review #1 on the dev box?"); k != 'z' || rest != "Review #1 on the dev box?" {
++		t.Fatalf("got %q %q", k, rest)
++	}
++	if k, rest := splitHotkey("[c]"); k != 'c' || rest != "" {
++		t.Fatalf("bare hotkey: %q %q", k, rest)
++	}
++	if k, _ := splitHotkey("Merge #1?"); k != 0 {
++		t.Fatalf("no hotkey: %q", k)
++	}
++	if hotkeyFor('j') || !hotkeyFor('z') {
++		t.Fatal("navigation keys are reserved")
++	}
++}
+diff --git a/todo_test.go b/todo_test.go
+index 835ca73..1ebfa83 100644
+--- a/todo_test.go
++++ b/todo_test.go
+@@ -235,8 +235,11 @@ func TestTermColorsFollowTheme(t *testing.T) {
+ 			t.Fatalf("apply(%q) = false", r)
+ 		}
+ 	}
+-	if tc.apply("4;1;rgb:ffff/0000/0000") {
+-		t.Error("palette entries other than blue should be ignored")
++	if !tc.apply("4;1;rgb:ffff/0000/0000") || tc.ansi[1] != (color.RGBA{255, 0, 0, 255}) {
++		t.Error("red should be recorded for group rings")
++	}
++	if tc.apply("4;7;rgb:ffff/ffff/ffff") {
++		t.Error("palette entries other than red to cyan should be ignored")
+ 	}
+ 	p := tc.palette("terminal")
+ 	if p.bg != (color.RGBA{24, 27, 24, 255}) || p.text != (color.RGBA{206, 213, 206, 255}) || p.accent != (color.RGBA{129, 162, 190, 255}) {
+@@ -549,7 +552,7 @@ func TestRenderCollapsingRows(t *testing.T) {
+ 	half := make([]rowGeo, len(r.geo))
+ 	full, _ := geoFor(l, nil)
+ 	for i := range half {
+-		half[i] = rowGeo{(full[i].center + r.geo[i].center) / 2, (full[i].open + r.geo[i].open) / 2}
++		half[i] = rowGeo{(full[i].center + r.geo[i].center) / 2, (full[i].open + r.geo[i].open) / 2, full[i].extra}
+ 	}
+ 	r.geo, r.marks, r.ring = half, nil, nil
+ 	mid := r.Render(l, 300, 200, 0)
+@@ -1066,7 +1069,8 @@ func TestDotsFollowTheText(t *testing.T) {
+ 	l2, _ := parseMarkdown("- [~] " + strings.Repeat("very long item text ", 10) + "\n")
+ 	right := 200/2.0 - marginRight
+ 	r.wrapList(l2, right)
+-	if x := r.dotsX(&l2.Groups[0].Items[0], right, 1); x+dotsW > right+0.01 {
++	it2 := &l2.Groups[0].Items[0]
++	if x, _ := r.dotsAt(it2, it2.lines, marginLeft); x+dotsW > right+0.01 {
+ 		t.Errorf("dots end at %v, past the row's end at %v", x+dotsW, right)
+ 	}
+ }
+@@ -1076,12 +1080,11 @@ func TestItemsWrap(t *testing.T) {
+ 	r := &renderer{fonts: fonts, scale: 2, pal: lightPalette}
+ 	text := "Order the CNC cells and conveyors before the steel frame goes up"
+ 	maxW := 160.0
+-	starts := r.wrapText(text, maxW)
+-	if len(starts) < 2 {
+-		t.Fatalf("a long item stayed on one line: %v", starts)
++	wrapped := func(s string) []string { return mainLines(r.wrapItem(&Item{Text: s}, wrapWidthInverse(maxW))) }
++	lines := wrapped(text)
++	if len(lines) < 2 {
++		t.Fatalf("a long item stayed on one line: %q", lines)
+ 	}
+-	it := &Item{Text: text, lines: starts}
+-	lines, _ := itemLines(it)
+ 	if got := strings.Join(lines, " "); got != text {
+ 		t.Errorf("lines %q don't add back up to the text", lines)
+ 	}
+@@ -1101,13 +1104,13 @@ func TestItemsWrap(t *testing.T) {
+ 	}
+ 	// A word longer than a line breaks mid-word rather than overflowing.
+ 	long := strings.Repeat("x", 80)
+-	for _, line := range func() []string { l, _ := itemLines(&Item{Text: long, lines: r.wrapText(long, maxW)}); return l }() {
++	for _, line := range wrapped(long) {
+ 		if w := r.textWidth(line, false, 0); w > maxW+0.5 {
+ 			t.Errorf("long word line is %vpt", w)
+ 		}
+ 	}
+ 	// Short text is one line.
+-	if s := r.wrapText("Ship", maxW); len(s) != 1 {
++	if s := wrapped("Ship"); len(s) != 1 {
+ 		t.Errorf("short text wrapped: %v", s)
+ 	}
+ 
+@@ -1126,8 +1129,17 @@ func TestItemsWrap(t *testing.T) {
+ 	}
+ }
+ 
+-// wrapWidthInverse is the row end that gives lines maxW wide.
+-func wrapWidthInverse(maxW float64) float64 { return maxW + marginLeft + textX + dotsGap + dotsW }
++// wrapWidthInverse is the row end that gives a pending item's lines maxW wide.
++func wrapWidthInverse(maxW float64) float64 { return maxW + marginLeft + textX }
++
++// mainLines is the text of each of an item's wrapped lines.
++func mainLines(il itemLines) []string {
++	var out []string
++	for _, ln := range il.main {
++		out = append(out, segsText(ln))
++	}
++	return out
++}
+ 
+ func TestFindHighlightsOnWrappedLines(t *testing.T) {
+ 	fonts, _ := loadFonts()
+@@ -1136,8 +1148,8 @@ func TestFindHighlightsOnWrappedLines(t *testing.T) {
+ 	const W = 360 // narrow enough to wrap
+ 	plain := r.Render(l, W, 120, 0)
+ 	it := &l.Groups[0].Items[0]
+-	if len(it.lines) < 2 {
+-		t.Fatalf("didn't wrap: %v", it.lines)
++	if len(it.lines.main) < 2 {
++		t.Fatalf("didn't wrap: %v", it.lines.main)
+ 	}
+ 	var f findState
+ 	f.setQuery(l, "lead")
+@@ -1156,7 +1168,7 @@ func TestFindHighlightsOnWrappedLines(t *testing.T) {
+ 		}
+ 		return false
+ 	}
+-	lines, _ := itemLines(it)
++	lines := mainLines(it.lines)
+ 	at := -1
+ 	for i, ln := range lines {
+ 		if strings.Contains(ln, "lead") {
+@@ -1250,3 +1262,35 @@ func TestViewerSettingsCoverEveryEnvRead(t *testing.T) {
+ 		}
+ 	}
+ }
++
++func TestFoldedGroupFoldsOnArrival(t *testing.T) {
++	parse := func(src string) *List {
++		l, err := parseMarkdown(src)
++		if err != nil {
++			t.Fatal(err)
++		}
++		return l
++	}
++	l := parse("# Reviews · 2 {yellow} {folded}\n- [ ] a\n- [ ] b\n")
++	if g := l.Groups[0]; !g.Folded || g.Color != "yellow" || g.Title != "Reviews · 2" {
++		t.Fatalf("parsed %+v", g)
++	}
++	if !strings.Contains(l.markdown(false), "# Reviews · 2 {yellow} {folded}\n") {
++		t.Fatalf("round trip: %q", l.markdown(false))
++	}
++	shown, folded := map[string]bool{}, map[string]bool{}
++	foldArrivals(l, shown, folded)
++	if !folded["Reviews"] {
++		t.Fatal("arrival should fold")
++	}
++	folded["Reviews"] = false
++	foldArrivals(parse("# Reviews · 3 {folded}\n- [ ] a\n"), shown, folded)
++	if folded["Reviews"] {
++		t.Fatal("an opened group should stay open while it shows")
++	}
++	foldArrivals(parse("# Other\n- [ ] a\n"), shown, folded)
++	foldArrivals(parse("# Reviews · 1 {folded}\n- [ ] a\n"), shown, folded)
++	if !folded["Reviews"] {
++		t.Fatal("a group that comes back should fold again")
++	}
++}
+diff --git a/view.go b/view.go
+index 3ec41a4..a99a0c9 100644
+--- a/view.go
++++ b/view.go
+@@ -23,6 +23,8 @@ import (
+ type viewOptions struct {
+ 	theme string  // terminal (follow the terminal's colors), light, or dark
+ 	scale float64 // device pixels per point; 0 picks from the cell size
++	zoom  float64 // multiplies the scale; 0 leaves it
++	top   bool    // stay at the top instead of following the active item
+ }
+ 
+ type winSize struct{ rows, cols, xpix, ypix int }
+@@ -117,14 +119,16 @@ func readTerminal(events chan<- termEvent) {
+ 
+ // termColors are the theme colors the terminal reported.
+ type termColors struct {
+-	fg, bg, blue          color.RGBA
++	fg, bg, blue, cursor  color.RGBA
+ 	hasFg, hasBg, hasBlue bool
++	ansi                  [8]color.RGBA // reported ANSI colors; zero alpha means not reported
+ }
+ 
+-// queryColors asks for the foreground, background, and palette blue. Rex
+-// answers BEL-terminated queries.
++// queryColors asks for the foreground, background, and palette colors red
++// to cyan (blue is the accent; the rest color group rings). Rex answers
++// BEL-terminated queries.
+ func queryColors(w *bufio.Writer) {
+-	fmt.Fprint(w, "\x1b]10;?\x07\x1b]11;?\x07\x1b]4;4;?\x07")
++	fmt.Fprint(w, "\x1b]10;?\x07\x1b]11;?\x07\x1b]12;?\x07\x1b]4;4;?\x07\x1b]4;1;?\x07\x1b]4;2;?\x07\x1b]4;3;?\x07\x1b]4;5;?\x07\x1b]4;6;?\x07")
+ }
+ 
+ // apply records an OSC color reply and reports whether it was one.
+@@ -142,8 +146,13 @@ func (tc *termColors) apply(reply string) bool {
+ 		tc.fg, tc.hasFg = c, true
+ 	case "11":
+ 		tc.bg, tc.hasBg = c, true
++	case "12":
++		tc.cursor = c
+ 	case "4;4":
+ 		tc.blue, tc.hasBlue = c, true
++		tc.ansi[4] = c
++	case "4;1", "4;2", "4;3", "4;5", "4;6":
++		tc.ansi[reply[2]-'0'] = c
+ 	default:
+ 		return false
+ 	}
+@@ -190,7 +199,18 @@ func (tc termColors) palette(theme string) palette {
+ 	if tc.hasBlue {
+ 		accent = tc.blue
+ 	}
+-	return themedPalette(fg, tc.bg, accent)
++	p := themedPalette(fg, tc.bg, accent)
++	p.meta, p.ansi = base.meta, base.ansi
++	for i, c := range tc.ansi {
++		if c.A != 0 {
++			p.ansi[i] = c
++		}
++	}
++	if tc.ansi[6].A != 0 {
++		p.meta = tc.ansi[6]
++	}
++	p.cursor = tc.cursor
++	return p
+ }
+ 
+ // Scroll easing: each frame closes the same share of the remaining distance
+@@ -250,10 +270,10 @@ func runView(name string, opt viewOptions) error {
+ 	// mouse reports in SGR form (1000, 1006) so the wheel scrolls the list,
+ 	// bracketed paste (2004), and the kitty keyboard protocol's disambiguate
+ 	// flag (> 1 u) so Command and Option keys reach the find field.
+-	fmt.Fprint(w, "\x1b[?1049h\x1b[?25l\x1b[H\x1b[2J\x1b[?2031h\x1b[?1000h\x1b[?1006h\x1b[?2004h\x1b[>1u")
++	fmt.Fprint(w, "\x1b[?1049h\x1b[?25l\x1b[H\x1b[2J\x1b[?2031h\x1b[?1000h\x1b[?1006h\x1b[?2004h\x1b[?1004h\x1b[>1u")
+ 	w.Flush()
+ 	defer func() {
+-		fmt.Fprint(w, "\x1b_Ga=d,d=A,q=2\x1b\\\x1b[<u\x1b[?2004l\x1b[?1006l\x1b[?1000l\x1b[?2031l\x1b[?25h\x1b[?1049l")
++		fmt.Fprint(w, "\x1b_Ga=d,d=A,q=2\x1b\\\x1b[<u\x1b[?1004l\x1b[?2004l\x1b[?1006l\x1b[?1000l\x1b[?2031l\x1b[?25h\x1b[?1049l")
+ 		w.Flush()
+ 	}()
+ 
+@@ -291,11 +311,17 @@ func runView(name string, opt viewOptions) error {
+ 	clear := opt.theme == "terminal" || opt.theme == "auto"
+ 	// drawPal is the palette images are drawn with: see-through grays when
+ 	// clear. pal itself stays opaque for the find field's terminal colors.
++	// Rex fades an unfocused pane, and the viewer opens unfocused beside its agent.
++	unfocused := true
+ 	drawPal := func() palette {
++		p := pal
+ 		if clear {
+-			return pal.seeThrough()
++			p = pal.seeThrough()
++		}
++		if unfocused {
++			p = p.lifted(clear)
+ 		}
+-		return pal
++		return p
+ 	}
+ 
+ 	winch := make(chan os.Signal, 1)
+@@ -325,7 +351,7 @@ func runView(name string, opt viewOptions) error {
+ 		// and goes back to following when a different item becomes active.
+ 		// target is where the view is heading, in points; shown is where it is.
+ 		// shown eases toward target, so wheel ticks glide instead of jumping.
+-		follow    = true
++		follow    = !opt.top
+ 		manual    float64 // the target while not following
+ 		target    float64
+ 		shown     float64
+@@ -379,7 +405,29 @@ func runView(name string, opt viewOptions) error {
+ 
+ 		// "No matching items" fades in as the last rows fold away.
+ 		emptyA, emptyTo float64
++
++		// Details: which runs are open; the list rewraps when this changes.
++		expanded = map[string]bool{}
++		folded   = map[string]bool{} // groups folded by a click on their heading
++		shownGrp = map[string]bool{} // the last list's groups, so a {folded} group folds only on arrival
++		pop      *popover            // an open confirm strip or dropdown
++		tc       textCursor          // the key cursor, like a vim cursor over every visual line
++		lines    []textLine
++		linesKey string
++		linesNow func() []textLine
++		pendingG bool   // a first g, waiting for the second
++		curID    int    // the cursor's own small image over the list, 0 for none
++		curKey   string // what curID shows, to skip redrawing it
++		menus    = make(chan menuReply, 4)
++		cell     [2]int // the last frame's cell size in pixels, for clicks
+ 	)
++	// zoomed is the scale for a window of size ws, with --zoom applied.
++	zoomed := func(ws winSize) float64 {
++		if opt.zoom > 0 {
++			return pickScale(opt.scale, ws) * opt.zoom
++		}
++		return pickScale(opt.scale, ws)
++	}
+ 	startAnim := func() {
+ 		if anim == nil {
+ 			anim = time.NewTicker(animFrame)
+@@ -428,9 +476,9 @@ func runView(name string, opt viewOptions) error {
+ 		// wrap wraps l's items for the pane's width, which layout needs
+ 		// before anything is positioned.
+ 		wrap := func(l *List) bool {
+-			sc := pickScale(opt.scale, ws)
++			sc := zoomed(ws)
+ 			widthPx := ws.xpix / ws.cols * ws.cols
+-			return (&renderer{fonts: fonts, scale: sc}).wrapList(l, float64(widthPx)/sc-marginRight)
++			return (&renderer{fonts: fonts, scale: sc, expanded: expanded}).wrapList(l, float64(widthPx)/sc-marginRight)
+ 		}
+ 		if wrap(list) && geo != nil {
+ 			// The width changed and rows rewrapped: start the rows from rest.
+@@ -438,8 +486,11 @@ func runView(name string, opt viewOptions) error {
+ 			geo = append([]rowGeo(nil), geoTo...)
+ 			geoGen++
+ 		}
++		list.collapsed = folded
+ 		if stamp != lastStamp {
+ 			if l, err := loadList(path); err == nil {
++				foldArrivals(l, shownGrp, folded)
++				l.collapsed = folded
+ 				old, oldGeo := list, geo
+ 				wrap(l)
+ 				list = l
+@@ -468,6 +519,9 @@ func runView(name string, opt viewOptions) error {
+ 				if !find.open && !follow && activeID(list) != anchor {
+ 					follow = true
+ 				}
++				if opt.top {
++					follow, manual = false, 0
++				}
+ 			} // A bad write keeps the last good list on screen.
+ 		}
+ 		lastStamp, lastSize = stamp, ws
+@@ -476,7 +530,8 @@ func runView(name string, opt viewOptions) error {
+ 		// The find bar takes whole rows at the bottom, and the list's view
+ 		// shrinks above it so nothing hides underneath.
+ 		cellW, cellH := ws.xpix/ws.cols, ws.ypix/ws.rows
+-		scale = pickScale(opt.scale, ws)
++		cell = [2]int{cellW, cellH}
++		scale = zoomed(ws)
+ 		barRows := 0
+ 		if find.open && ws.rows > 1 {
+ 			barRows = max(1, min(ws.rows-1, int(math.Round(findBarPt*scale/float64(cellH)))))
+@@ -509,7 +564,7 @@ func runView(name string, opt viewOptions) error {
+ 			}
+ 			ringTo = ringGeo{y: y, alpha: 1, extra: ex}
+ 		} else {
+-			ringTo = ringGeo{y: ring.y, grow: ring.grow}
++			ringTo = ringGeo{y: ring.y, grow: ring.grow, extra: ring.extra}
+ 		}
+ 		if ring != ringTo {
+ 			startAnim()
+@@ -519,7 +574,7 @@ func runView(name string, opt viewOptions) error {
+ 		iconsTo = map[string]float64{}
+ 		for g, k := range groupKeys(list) {
+ 			iconsTo[k] = 0
+-			if g.progress() > 0 {
++			if g.showsRing() {
+ 				iconsTo[k] = 1
+ 			}
+ 		}
+@@ -598,8 +653,8 @@ func runView(name string, opt viewOptions) error {
+ 		offsetPx := int(math.Round(shown * scale))
+ 
+ 		newRenderer := func() *renderer {
+-			r := &renderer{fonts: fonts, scale: scale, pal: drawPal(), marks: find.spans(), geo: geo, geoH: contentH, clear: clear, icons: maps.Clone(icons),
+-				spins: maps.Clone(spins), dots: moving, dotsPhase: time.Since(dotsEpoch).Seconds()}
++			r := &renderer{fonts: fonts, scale: scale, pal: drawPal(), marks: find.spans(), geo: geo, geoH: contentH, clear: clear, icons: maps.Clone(icons), expanded: expanded,
++				spins: maps.Clone(spins), dots: moving, dotsPhase: time.Since(dotsEpoch).Seconds(), pop: pop}
+ 			if ring.alpha > 0 {
+ 				g := ring
+ 				r.ring = &g
+@@ -735,7 +790,6 @@ func runView(name string, opt viewOptions) error {
+ 			// after its text.
+ 			var want []struct{ center, x float64 }
+ 			measure := &renderer{fonts: fonts, scale: scale, pal: pal}
+-			right := float64(widthPx)/scale - marginRight
+ 			if !moving {
+ 				rws, _ := layout(list)
+ 				for i, rw := range rws {
+@@ -749,7 +803,8 @@ func runView(name string, opt viewOptions) error {
+ 						}
+ 						c = geo[i].center
+ 					}
+-					want = append(want, struct{ center, x float64 }{c + rw.extra, measure.dotsX(rw.item, right, 1)})
++					x, dy := measure.dotsAt(rw.item, rw.item.lines, marginLeft)
++					want = append(want, struct{ center, x float64 }{c + dy, x})
+ 				}
+ 			}
+ 			fadePx := 0
+@@ -801,6 +856,52 @@ func runView(name string, opt viewOptions) error {
+ 			}
+ 		}
+ 
++		// The key cursor is its own small image over the list, so moving it never redraws the sheet.
++		{
++			key, id := "", 0
++			var img *image.RGBA
++			var row, col, wc, hc int
++			if tc.on && !unfocused && !moving && geo == nil && linesNow != nil && pop == nil {
++				ls := linesNow()
++				if tc.line < len(ls) {
++					tl := ls[tc.line]
++					cs := (&renderer{fonts: fonts, scale: scale, pal: pal}).cells(tl)
++					if tc.col < len(cs) {
++						c := cs[tc.col]
++						top := tl.base - baselineOffset - lineH/2 - 2
++						y0 := top*scale - float64(offsetPx)
++						if y0 >= 0 && y0+lineH*scale < float64(viewPx) {
++							c0, c1 := 0, ws.cols
++							r0, r1 := int(y0)/cellH, min(rows, int(math.Ceil((y0+(lineH+4)*scale)/float64(cellH))))
++							row, col, wc, hc = r0+1, c0+1, c1-c0, r1-r0
++							key = fmt.Sprint(tc.line, tc.col, row, col, wc, hc, offsetPx, pal, scale, linesKey)
++							if key != curKey || force {
++								img = image.NewRGBA(image.Rect(0, 0, wc*cellW, hc*cellH))
++								rr := &renderer{fonts: fonts, scale: scale, pal: drawPal(), clear: clear}
++								off := (float64(r0*cellH) + float64(offsetPx)) / scale
++								rr.cursorLine(img, tl, float64(wc*cellW)/scale, off)
++								rr.cursorBlock(img, tl, c, off)
++							}
++						}
++					}
++				}
++			}
++			if key != curKey || force {
++				fmt.Fprint(w, "\x1b[?2026h")
++				if img != nil {
++					id = imgID
++					imgID++
++					kittyUpload(w, img, id)
++					kittyPlaceCell(w, row, col, id, wc*cellW, hc*cellH, wc, hc, 2)
++				}
++				if curID != 0 {
++					kittyDelete(w, curID)
++				}
++				fmt.Fprint(w, "\x1b[?2026l")
++				curID, curKey = id, key
++			}
++		}
++
+ 		// The find bar is its own small image, redrawn when what it shows changes.
+ 		// It sits on the bar's second-last row, with the drawn magnifier and count
+ 		// centered on that row around it.
+@@ -1069,12 +1170,192 @@ func runView(name string, opt viewOptions) error {
+ 		draw(true)
+ 	}
+ 
++	toggleDetail := func(key string) {
++		if g, ok := strings.CutPrefix(key, groupToggle); ok {
++			folded[g] = !folded[g]
++		} else {
++			expanded[key] = !expanded[key]
++		}
++		geoGen++ // draw rewraps for what's open
++		if geo != nil {
++			geoTo, geoToH = geoFor(list, find.vis)
++			geo = append([]rowGeo(nil), geoTo...)
++		}
++		draw(true)
++	}
++	// openLink opens a plain link, or the confirm strip or dropdown its title asks for.
++	openLink := func(lr linkRect) {
++		if _, rest := splitHotkey(lr.title); rest == "" {
++			openURL(lr.url)
++			return
++		}
++		pop = newPopover(lr)
++		if pop.kind == popMenu {
++			go func(p *popover) {
++				opts, err := fetchMenu(p.url)
++				menus <- menuReply{p, opts, err}
++			}(pop)
++		}
++		draw(true)
++	}
++	// linesNow is every visual line, laid out once per list, layout and width.
++	linesNow = func() []textLine {
++		if cell[0] == 0 {
++			return nil
++		}
++		w := float64(cell[0]*lastSize.cols) / scale
++		if key := fmt.Sprintf("%p %d %v %v", list, geoGen, w, scale); key != linesKey {
++			r := &renderer{fonts: fonts, scale: scale, pal: pal, expanded: expanded}
++			lines, linesKey = r.textLines(list, w), key
++		}
++		return lines
++	}
++	cellsOf := func(i int) []cursorCell {
++		if i < 0 || i >= len(lines) {
++			return nil
++		}
++		return (&renderer{fonts: fonts, scale: scale, pal: pal}).cells(lines[i])
++	}
++	// place moves the cursor and scrolls its line into view.
++	place := func(line, col int, keepWant bool) {
++		cs := cellsOf(line)
++		if len(cs) == 0 {
++			return
++		}
++		col = max(0, min(col, len(cs)-1))
++		tc.line, tc.col, tc.on = line, col, true
++		if !keepWant {
++			tc.want = cs[col].x
++		}
++		y := lines[line].base - baselineOffset
++		switch {
++		case y-itemPitch < shown:
++			scrollTo(y - itemPitch)
++		case y+itemPitch > shown+viewH:
++			scrollTo(y + itemPitch - viewH)
++		}
++		draw(false)
++	}
++	// ensureCursor puts a hidden or lost cursor on the first line in view, and reports whether it was already there.
++	ensureCursor := func() bool {
++		ls := linesNow()
++		if len(ls) == 0 {
++			return false
++		}
++		if tc.on && tc.line < len(ls) {
++			return true
++		}
++		place(lineAt(ls, shown+itemPitch/2), 0, false)
++		return false
++	}
++	// vertical moves n lines (negative is up), keeping the wanted column; false at either end.
++	vertical := func(n int) bool {
++		if !ensureCursor() {
++			return len(lines) > 0
++		}
++		step, j := 1, tc.line
++		if n < 0 {
++			step, n = -1, -n
++		}
++		moved := false
++		for k := 0; k < n; k++ {
++			next := j + step
++			for next >= 0 && next < len(lines) && len(lines[next].runs) == 0 {
++				next += step
++			}
++			if next < 0 || next >= len(lines) {
++				break
++			}
++			j, moved = next, true
++		}
++		if !moved {
++			return false
++		}
++		place(j, nearestCol(cellsOf(j), tc.want), true)
++		return true
++	}
++	horizontal := func(d int) {
++		if ensureCursor() {
++			place(tc.line, tc.col+d, false)
++		}
++	}
++	word := func(d int) {
++		if !ensureCursor() {
++			return
++		}
++		if j := wordStep(cellsOf(tc.line), tc.col, d); j >= 0 {
++			place(tc.line, j, false)
++			return
++		}
++		for j := tc.line + d; j >= 0 && j < len(lines); j += d {
++			if cs := cellsOf(j); len(cs) > 0 {
++				col := 0
++				if d < 0 {
++					if col = wordStep(cs, len(cs), -1); col < 0 {
++						col = 0
++					}
++				}
++				place(j, col, false)
++				return
++			}
++		}
++	}
++	activate := func() {
++		if !ensureCursor() {
++			return
++		}
++		tl, cs := lines[tc.line], cellsOf(tc.line)
++		if tc.col < len(cs) {
++			if run := tl.runs[cs[tc.col].run]; run.url != "" {
++				openLink(linkRect{run.x, tl.base - lineH + 4, run.x + run.w, tl.base + 5, run.url, run.title})
++				return
++			}
++		}
++		if tl.toggle != "" {
++			toggleDetail(tl.toggle)
++		}
++	}
++
++	// popKey steers an open popover; everything else waits until it closes.
++	popKey := func(k keyPress) {
++		switch {
++		case k.is(keyEscape, 0) || k.is('c', modCtrl) || (pop.kind == popConfirm && k.is('n', 0)):
++			pop = nil
++		case pop.kind == popConfirm && (k.is(keyEnter, 0) || k.is('y', 0)):
++			openURL(pop.url)
++			pop = nil
++		case pop.kind == popMenu && k.is(keyEnter, 0):
++			if opts := pop.shown(); pop.sel < len(opts) {
++				openURL(opts[pop.sel].url)
++				pop = nil
++			}
++		case pop.kind == popMenu && (k.is(keyUp, 0) || k.is('p', modCtrl)):
++			pop.move(-1)
++		case pop.kind == popMenu && (k.is(keyDown, 0) || k.is('n', modCtrl)):
++			pop.move(1)
++		case pop.kind == popMenu && k.is(keyBackspace, 0):
++			if r := []rune(pop.filter); len(r) > 0 {
++				pop.filter, pop.sel = string(r[:len(r)-1]), 0
++			}
++		case pop.kind == popMenu && k.mods&^modShift == 0 && k.code >= ' ':
++			pop.filter += string(k.code)
++			pop.sel = 0
++		}
++		draw(true)
++	}
++
+ 	// handleKey acts on a key press and reports whether it quits.
+ 	handleKey := func(k keyPress) bool {
++		if pop != nil {
++			popKey(k)
++			return false
++		}
+ 		if find.input {
+ 			findKey(k)
+ 			return false
+ 		}
++		wasG := pendingG
++		pendingG = false
+ 		switch {
+ 		case k.is('/', 0) || k.is('f', modCtrl) || k.is('f', modSuper):
+ 			startFind()
+@@ -1084,20 +1365,67 @@ func runView(name string, opt viewOptions) error {
+ 			findStep(-1)
+ 		case find.open && (k.is(keyEscape, 0) || k.is('c', modCtrl)):
+ 			closeFind()
+-		case k.is('q', 0) || k.is('c', modCtrl) || k.is('d', modCtrl):
++		case k.is('q', 0) || k.is('c', modCtrl):
+ 			return true
+ 		case k.is('k', 0) || k.is(keyUp, 0):
+-			scrollBy(lineUp)
++			if !vertical(-1) {
++				scrollBy(lineUp)
++			}
+ 		case k.is('j', 0) || k.is(keyDown, 0):
+-			scrollBy(lineDown)
+-		case k.is('b', 0) || k.is('u', 0) || k.is(keyPageUp, 0):
++			if !vertical(1) {
++				scrollBy(lineDown)
++			}
++		case k.is('h', 0) || k.is(keyLeft, 0):
++			horizontal(-1)
++		case k.is('l', 0) || k.is(keyRight, 0):
++			horizontal(1)
++		case k.is('w', 0):
++			word(1)
++		case k.is('b', 0):
++			word(-1)
++		case k.is('0', 0) || k.is('^', 0) || k.is('^', modShift):
++			if ensureCursor() {
++				place(tc.line, 0, false)
++			}
++		case k.is('$', 0) || k.is('$', modShift):
++			if ensureCursor() {
++				place(tc.line, len(cellsOf(tc.line))-1, false)
++			}
++		case k.is('d', 0) || k.is('u', 0) || k.is('d', modCtrl) || k.is('u', modCtrl):
++			half := max(1, int(viewH/lineH/2))
++			if k.code == 'u' {
++				half = -half
++			}
++			if !vertical(half) {
++				scrollBy(map[bool]scrollKind{true: pageUp, false: pageDown}[half < 0])
++			}
++		case k.is(keyEnter, 0):
++			activate()
++		case k.mods&^modShift == 0 && k.code > ' ' && k.code < 0x7f && hotkeyFor(k.code):
++			if ensureCursor(); tc.on && tc.line < len(lines) {
++				if run, ok := hotkeyRun(lines, tc.line, k.code); ok {
++					openLink(linkRect{run.x, lines[tc.line].base - lineH + 4, run.x + run.w, lines[tc.line].base + 5, run.url, run.title})
++				}
++			}
++		case tc.on && k.is(keyEscape, 0):
++			tc.on = false
++			draw(false)
++		case k.is(keyPageUp, 0):
+ 			scrollBy(pageUp)
+-		case k.is(' ', 0) || k.is('d', 0) || k.is(keyPageDown, 0):
++		case k.is(' ', 0) || k.is(keyPageDown, 0):
+ 			scrollBy(pageDown)
++		case k.is('g', 0) && !wasG:
++			pendingG = true
+ 		case k.is('g', 0) || k.is(keyHome, 0):
+ 			scrollBy(scrollTop)
++			if ls := linesNow(); len(ls) > 0 {
++				place(0, 0, false)
++			}
+ 		case k.is('G', 0) || k.is('g', modShift) || k.is(keyEnd, 0):
+ 			scrollBy(scrollBottom)
++			if ls := linesNow(); len(ls) > 0 {
++				place(len(ls)-1, 0, false)
++			}
+ 		case k.is('f', 0): // follow the active item again
+ 			follow = true
+ 			draw(false)
+@@ -1157,6 +1485,70 @@ func runView(name string, opt viewOptions) error {
+ 				}
+ 			case ev.scroll != scrollNone:
+ 				scrollBy(ev.scroll)
++			case ev.focus != 0:
++				if u := ev.focus < 0; u != unfocused {
++					unfocused = u
++					if !unfocused && !tc.on && !find.open {
++						ensureCursor()
++					}
++					draw(true)
++				}
++			case ev.click != [2]int{}:
++				if cell[0] == 0 || ev.click[1] > listRows {
++					break // the find bar
++				}
++				x := (float64(ev.click[0]-1) + 0.5) * float64(cell[0]) / scale
++				y := shown + (float64(ev.click[1]-1)+0.5)*float64(cell[1])/scale
++				r := &renderer{fonts: fonts, scale: scale, pal: pal, expanded: expanded}
++				widthPts := float64(cell[0]*lastSize.cols) / scale
++				if pop != nil {
++					act, i := r.popHit(pop, marginLeft, widthPts-marginRight, x, y)
++					switch act {
++					case popOK:
++						openURL(pop.url)
++						pop = nil
++					case popPick:
++						if opts := pop.shown(); i < len(opts) {
++							openURL(opts[i].url)
++						}
++						pop = nil
++					case popCancel, popOutside:
++						pop = nil
++					}
++					draw(true)
++					break
++				}
++				if ls := linesNow(); len(ls) > 0 && geo == nil {
++					li := lineAt(ls, y)
++					tc.line, tc.col, tc.want, tc.on = li, nearestCol(cellsOf(li), x), x, true
++				}
++				if geo == nil {
++					rws, _ := layout(list)
++					hit := ""
++					for _, rw := range rws {
++						if rw.kind == rowHeader && rw.group.Title != "" && math.Abs(y-rw.center) < itemPitch/2 {
++							hit = groupToggle + groupKey(rw.group.Title)
++						}
++					}
++					if hit != "" {
++						toggleDetail(hit)
++						break
++					}
++				}
++				links, toggles := r.hits(list, widthPts, geo)
++				if key := toggleAt(toggles, x, y, ev.alt, [2]float64{float64(cell[0]) / scale / 2, float64(cell[1]) / scale / 2}); key != "" {
++					toggleDetail(key)
++					break
++				}
++				if !ev.alt {
++					for _, lr := range links {
++						if x >= lr.x0-2 && x <= lr.x1+2 && y >= lr.y0-2 && y <= lr.y1+2 {
++							openLink(lr)
++							break
++						}
++					}
++				}
++				draw(false)
+ 			case ev.paste != "":
+ 				if find.input {
+ 					find.edit.paste(ev.paste)
+@@ -1167,8 +1559,27 @@ func runView(name string, opt viewOptions) error {
+ 					return nil
+ 				}
+ 			}
++		case m := <-menus:
++			if m.pop == pop {
++				pop.fill(m.opts, m.err)
++				draw(true)
++			}
+ 		case <-quit:
+ 			return nil
+ 		}
+ 	}
+ }
++
++// foldArrivals folds each {folded} group that wasn't in the last list, and records which groups now show.
++func foldArrivals(l *List, shown, folded map[string]bool) {
++	now := map[string]bool{}
++	for _, g := range l.Groups {
++		k := groupKey(g.Title)
++		now[k] = true
++		if g.Folded && !shown[k] {
++			folded[k] = true
++		}
++	}
++	clear(shown)
++	maps.Copy(shown, now)
++}
+diff --git a/wrap.go b/wrap.go
+index 3950dbb..839698c 100644
+--- a/wrap.go
++++ b/wrap.go
+@@ -1,26 +1,15 @@
+ package main
+ 
+-import (
+-	"fmt"
+-	"strings"
+-	"unicode/utf8"
+-)
++import "fmt"
+ 
+ // Items wrap onto as many lines as they need. A list remembers the width it
+ // was wrapped for, so layout (which has no width of its own) can read each
+ // item's lines, and wrapping again for the same width is free.
+ 
+-// wrapWidth is how wide an item's lines can be in a row whose content ends
+-// at right: always leaving room for the working dots after the last line,
+-// so an item doesn't rewrap when it becomes active.
+-func wrapWidth(right float64) float64 {
+-	return right - (marginLeft + textX) - (dotsGap + dotsW)
+-}
+-
+ // wrapList wraps every item in l for rows whose content ends at right, in
+ // points, and reports whether that changed anything.
+ func (r *renderer) wrapList(l *List, right float64) bool {
+-	key := fmt.Sprint(right, r.scale)
++	key := fmt.Sprint(right, r.scale, r.expanded) // open details add lines
+ 	if l.wrapKey == key {
+ 		return false
+ 	}
+@@ -28,67 +17,8 @@ func (r *renderer) wrapList(l *List, right float64) bool {
+ 	for gi := range l.Groups {
+ 		for ii := range l.Groups[gi].Items {
+ 			it := &l.Groups[gi].Items[ii]
+-			it.lines = r.wrapText(it.Text, wrapWidth(right))
++			it.lines = r.wrapItem(it, right)
+ 		}
+ 	}
+ 	return true
+ }
+-
+-// wrapText breaks s into lines no wider than maxW points, at spaces where
+-// it can and mid-word where a word is too long for a line. It returns where
+-// each line starts, in bytes.
+-func (r *renderer) wrapText(s string, maxW float64) []int {
+-	s = strings.ReplaceAll(s, "\t", " ")
+-	face := r.fonts.face(false, fontSize*r.scale)
+-	track := tracking * fontSize * r.scale
+-	limit := maxW * r.scale
+-	starts := []int{0}
+-	if maxW <= 0 || r.measure(face, s, track) <= limit {
+-		return starts
+-	}
+-	start, brk := 0, -1 // the line's start, and the last place it could break
+-	for i := 0; i < len(s); {
+-		_, size := utf8.DecodeRuneInString(s[i:])
+-		end := i + size
+-		if i > start && r.measure(face, strings.TrimRight(s[start:end], " "), track) > limit {
+-			next := i // mid-word, if the line has no space to break at
+-			if brk > start {
+-				next = brk
+-			}
+-			for next < len(s) && s[next] == ' ' {
+-				next++ // a new line doesn't start with spaces
+-			}
+-			if next >= len(s) {
+-				break
+-			}
+-			starts = append(starts, next)
+-			start, brk = next, -1
+-			if next > i {
+-				i = next
+-			}
+-			continue
+-		}
+-		if s[i] == ' ' {
+-			brk = end
+-		}
+-		i = end
+-	}
+-	return starts
+-}
+-
+-// itemLines is the text of each of it's wrapped lines, with their offsets.
+-func itemLines(it *Item) (lines []string, starts []int) {
+-	s := strings.ReplaceAll(it.Text, "\t", " ")
+-	starts = it.lines
+-	if len(starts) == 0 {
+-		starts = []int{0}
+-	}
+-	for i, a := range starts {
+-		b := len(s)
+-		if i+1 < len(starts) {
+-			b = starts[i+1]
+-		}
+-		lines = append(lines, strings.TrimRight(s[a:b], " "))
+-	}
+-	return lines, starts
+-}

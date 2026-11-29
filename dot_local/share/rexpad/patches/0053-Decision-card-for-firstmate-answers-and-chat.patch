@@ -1,0 +1,438 @@
+From eb5816cc50684547110510ef69da6100a7fc4dd6 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 15:55:52 -0600
+Subject: [PATCH 53/56] Decision card for firstmate answers and chat
+
+---
+ card.go | 398 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ main.go |  12 ++
+ 2 files changed, 410 insertions(+)
+ create mode 100644 card.go
+
+diff --git a/card.go b/card.go
+new file mode 100644
+index 0000000..c49cc72
+--- /dev/null
++++ b/card.go
+@@ -0,0 +1,398 @@
++package main
++
++import (
++	"bufio"
++	"encoding/json"
++	"fmt"
++	"image"
++	"image/color"
++	"image/draw"
++	"math"
++	"os"
++	"os/exec"
++	"os/signal"
++	"strings"
++	"syscall"
++	"time"
++
++	"golang.org/x/image/font"
++	"golang.org/x/term"
++)
++
++// cardSpec is a one-shot decision card: a status and title, labeled sections, an optional callout, labeled rows,
++// the options to choose from and a note field. A chosen option's URL (or Send, for a bare note) runs through
++// $REXPAD_OPEN with the note in $REXPAD_NOTE, and the card closes.
++type cardSpec struct {
++	Status   string        `json:"status"`
++	Color    string        `json:"color"`
++	Ref      string        `json:"ref"`
++	Title    string        `json:"title"`
++	Sections []cardSection `json:"sections"`
++	Callout  *cardSection  `json:"callout"`
++	Rows     []cardSection `json:"rows"`
++	Options  []cardOption  `json:"options"`
++	Send     string        `json:"send"`
++}
++
++type cardSection struct {
++	Label string `json:"label"`
++	Text  string `json:"text"`
++}
++
++type cardOption struct {
++	Key         string `json:"key"`
++	Label       string `json:"label"`
++	Why         string `json:"why"`
++	URL         string `json:"url"`
++	Recommended bool   `json:"recommended"`
++}
++
++const (
++	cardPad      = 22.0
++	cardTitlePt  = 19.0
++	cardLabelPt  = 10.5
++	cardBodyPt   = 14.0
++	cardBodyLine = 21.0
++	cardRowLabel = 96.0
++)
++
++// cardState is what the viewer is pointing at: an option, or the note field.
++type cardState struct {
++	sel    int  // the highlighted option
++	typing bool // keys go to the note
++	note   textField
++}
++
++func runCard(file string, opt viewOptions) error {
++	raw, err := os.ReadFile(file)
++	if err != nil {
++		return err
++	}
++	var spec cardSpec
++	if err := json.Unmarshal(raw, &spec); err != nil {
++		return fmt.Errorf("card %s: %w", file, err)
++	}
++	fonts, err := loadFonts()
++	if err != nil {
++		return err
++	}
++	in := int(os.Stdin.Fd())
++	if term.IsTerminal(in) {
++		if old, err := term.MakeRaw(in); err == nil {
++			defer term.Restore(in, old)
++		}
++	}
++	events := make(chan termEvent, 64)
++	go readTerminal(events)
++	w := bufio.NewWriterSize(os.Stdout, 1<<16)
++	fmt.Fprint(w, "\x1b[?1049h\x1b[?25l\x1b[H\x1b[2J\x1b[?2004h\x1b[>1u")
++	w.Flush()
++	defer func() {
++		fmt.Fprint(w, "\x1b_Ga=d,d=A,q=2\x1b\\\x1b[<u\x1b[?2004l\x1b[?25h\x1b[?1049l")
++		w.Flush()
++	}()
++
++	var colors termColors
++	queryColors(w)
++	w.Flush()
++	deadline := time.After(2 * time.Second)
++wait:
++	for !(colors.hasFg && colors.hasBg && colors.hasBlue) {
++		select {
++		case ev, open := <-events:
++			if !open {
++				return nil
++			}
++			colors.apply(ev.osc)
++		case <-deadline:
++			break wait
++		}
++	}
++	pal := colors.palette(opt.theme)
++
++	st := cardState{typing: len(spec.Options) == 0}
++	winch := make(chan os.Signal, 1)
++	signal.Notify(winch, syscall.SIGWINCH)
++	id, last := 0, 0
++	draw := func() {
++		ws := getWinSize(in)
++		if ws.cols == 0 || ws.rows == 0 || ws.xpix == 0 {
++			return
++		}
++		scale := pickScale(opt.scale, ws)
++		if opt.zoom > 0 {
++			scale *= opt.zoom
++		}
++		cellW, cellH := ws.xpix/ws.cols, ws.ypix/ws.rows
++		img := (&renderer{fonts: fonts, scale: scale, pal: pal}).decisionCard(spec, st, cellW*ws.cols, cellH*ws.rows)
++		id++
++		if kittyUpload(w, img, id) == nil {
++			kittyPlaceAt(w, 1, id, 0, cellW*ws.cols, cellH*ws.rows, ws.cols, ws.rows)
++			if last != 0 {
++				kittyDelete(w, last)
++			}
++			last = id
++		}
++		w.Flush()
++	}
++	// send runs a chosen URL with the note, and reports whether the card is done.
++	send := func(url string) bool {
++		open := os.Getenv("REXPAD_OPEN")
++		if url == "" || open == "" {
++			return false
++		}
++		c := exec.Command(open, url)
++		c.Env = append(os.Environ(), "REXPAD_NOTE="+st.note.text)
++		_ = c.Run()
++		return true
++	}
++	draw()
++	for {
++		select {
++		case <-winch:
++			draw()
++		case ev, open := <-events:
++			if !open {
++				return nil
++			}
++			if ev.paste != "" && st.typing {
++				st.note.paste(ev.paste)
++				draw()
++				continue
++			}
++			k := ev.key
++			if k.code == 0 {
++				continue
++			}
++			switch {
++			case st.typing && k.is(keyEscape, 0):
++				if len(spec.Options) == 0 {
++					return nil
++				}
++				st.typing = false
++			case st.typing && k.is(keyEnter, 0):
++				url := spec.Send
++				if len(spec.Options) > 0 {
++					url = spec.Options[st.sel].URL
++				}
++				if strings.TrimSpace(st.note.text) != "" || len(spec.Options) > 0 {
++					if send(url) {
++						return nil
++					}
++				}
++			case st.typing && (k.is(keyTab, 0) || k.is(keyTab, modShift)) && len(spec.Options) > 0:
++				st.typing = false
++			case st.typing:
++				st.note.handle(k)
++			case k.is(keyEscape, 0) || k.is('q', 0) || k.is('c', modCtrl):
++				return nil
++			case k.is('j', 0) || k.is(keyDown, 0):
++				st.sel = min(st.sel+1, len(spec.Options)-1)
++			case k.is('k', 0) || k.is(keyUp, 0):
++				st.sel = max(st.sel-1, 0)
++			case k.is('i', 0) || k.is(keyTab, 0):
++				st.typing = true
++			case k.is(keyEnter, 0) && len(spec.Options) > 0:
++				if send(spec.Options[st.sel].URL) {
++					return nil
++				}
++			case k.mods == 0 && k.code >= '1' && k.code <= '9' && int(k.code-'1') < len(spec.Options):
++				if send(spec.Options[k.code-'1'].URL) {
++					return nil
++				}
++			default:
++				continue
++			}
++			draw()
++		}
++	}
++}
++
++// card draws the whole card at widthPx by heightPx: header, sections, callout, rows, options, note and keys.
++func (r *renderer) decisionCard(spec cardSpec, st cardState, widthPx, heightPx int) *image.RGBA {
++	img := image.NewRGBA(image.Rect(0, 0, widthPx, heightPx))
++	s := r.scale
++	width, height := float64(widthPx)/s, float64(heightPx)/s
++	bg := mix(r.pal.bg, r.pal.text, 0.03)
++	draw.Draw(img, img.Bounds(), image.NewUniform(bg), image.Point{}, draw.Src)
++	tint := r.pal.groupColor(spec.Color)
++	left, right := cardPad, width-cardPad
++	dim, label := r.pal.doneText, mix(r.pal.doneText, bg, 0.15)
++	face := func(bold bool, pt float64) font.Face { return r.fonts.face(bold, pt*s) }
++	wrap := func(f font.Face, text string, maxW float64) []string {
++		var lines []string
++		for _, para := range strings.Split(text, "\n") {
++			line := ""
++			for _, word := range strings.Fields(para) {
++				next := strings.TrimSpace(line + " " + word)
++				if line != "" && r.measure(f, next, tracking*cardBodyPt*s)/s > maxW {
++					lines = append(lines, line)
++					next = word
++				}
++				line = next
++			}
++			lines = append(lines, line)
++		}
++		return lines
++	}
++	text := func(str string, x, base float64, f font.Face, col color.RGBA) float64 {
++		w, _ := r.textFace(img, str, x, base, f, col, 0)
++		return w
++	}
++	smallCaps := func(str string, x, base float64, col color.RGBA) float64 {
++		return text(strings.ToUpper(str), x, base, face(true, cardLabelPt), col)
++	}
++
++	// Body: everything above the keys bar, laid out top down.
++	y := cardPad
++	if spec.Status != "" {
++		f := face(true, cardLabelPt)
++		lw := r.measure(f, strings.ToUpper(spec.Status), tracking*cardLabelPt*s) / s
++		r.fillRoundRect(img, left, y, left+lw+22, y+24, 6, mix(bg, tint, 0.18))
++		r.fillCircle(img, left+10, y+12, 3.2, tint)
++		smallCaps(spec.Status, left+18, y+16, tint)
++		if spec.Ref != "" {
++			text(spec.Ref, left+lw+34, y+16, face(false, 12.5), dim)
++		}
++		y += 24 + 16
++	}
++	for _, ln := range wrap(face(true, cardTitlePt), spec.Title, right-left) {
++		y += cardTitlePt + 5
++		text(ln, left, y, face(true, cardTitlePt), r.pal.title)
++	}
++	y += 16
++	r.fillRect(img, 0, y, width, y+1, mix(bg, r.pal.text, 0.14))
++	y += 18
++
++	body := func(str string, x, maxW float64, col color.RGBA) {
++		for _, ln := range wrap(face(false, cardBodyPt), str, maxW) {
++			y += cardBodyLine
++			text(ln, x, y-5, face(false, cardBodyPt), col)
++		}
++	}
++	for _, sec := range spec.Sections {
++		if sec.Label != "" {
++			y += 12
++			smallCaps(sec.Label, left, y, label)
++			y += 4
++		}
++		body(sec.Text, left, right-left, r.pal.text)
++		y += 12
++	}
++	if c := spec.Callout; c != nil && c.Text != "" {
++		lines := wrap(face(false, cardBodyPt), c.Text, right-left-32)
++		h := 18 + 16 + float64(len(lines))*cardBodyLine + 14
++		r.fillRoundRect(img, left, y, right, y+h, 10, mix(bg, tint, 0.13))
++		r.fillRect(img, left, y+10, left+3, y+h-10, tint)
++		smallCaps(c.Label, left+16, y+24, tint)
++		yy := y + 30
++		for _, ln := range lines {
++			yy += cardBodyLine
++			text(ln, left+16, yy-5, face(false, cardBodyPt), r.pal.title)
++		}
++		y += h + 16
++	}
++	for _, row := range spec.Rows {
++		smallCaps(row.Label, left, y+15, label)
++		yy := y
++		for _, ln := range wrap(face(false, cardBodyPt-0.5), row.Text, right-left-cardRowLabel) {
++			yy += cardBodyLine - 1
++			text(ln, left+cardRowLabel, yy-4, face(false, cardBodyPt-0.5), dim)
++		}
++		y = yy + 8
++	}
++	if len(spec.Options) > 0 {
++		y += 6
++		smallCaps(fmt.Sprintf("Options · %d", len(spec.Options)), left, y+10, label)
++		y += 20
++		for i, o := range spec.Options {
++			lines := wrap(face(true, cardBodyPt), o.Label, right-left-90)
++			why := wrap(face(false, 12.5), o.Why, right-left-90)
++			h := 16 + float64(len(lines))*cardBodyLine + float64(len(why))*18 + 12
++			selected := i == st.sel && !st.typing
++			fill := mix(bg, r.pal.text, 0.05)
++			if selected {
++				fill = mix(bg, r.pal.accent, 0.16)
++			}
++			r.fillRoundRect(img, left, y, right, y+h, bandRadius, fill)
++			edge := mix(bg, r.pal.text, 0.14)
++			if selected {
++				edge = mix(bg, r.pal.accent, 0.75)
++			}
++			r.fillRing(img, roundRect(left, y, right, y+h, bandRadius), roundRect(left+1, y+1, right-1, y+h-1, bandRadius-1), edge)
++			kf := face(true, 12)
++			kx := left + 14
++			r.fillRoundRect(img, kx, y+12, kx+22, y+32, 5, mix(bg, r.pal.text, 0.10))
++			text(fmt.Sprint(i+1), kx+7, y+27, kf, r.pal.title)
++			yy := y + 8
++			for _, ln := range lines {
++				yy += cardBodyLine
++				text(ln, left+48, yy-4, face(true, cardBodyPt), r.pal.title)
++			}
++			for _, ln := range why {
++				yy += 18
++				text(ln, left+48, yy-4, face(false, 12.5), dim)
++			}
++			if o.Recommended {
++				f := face(true, cardLabelPt)
++				rw := r.measure(f, "RECOMMENDED", tracking*cardLabelPt*s)/s + 16
++				green := r.pal.groupColor("green")
++				r.fillRoundRect(img, right-rw-12, y+11, right-12, y+31, 6, mix(bg, green, 0.20))
++				smallCaps("Recommended", right-rw-4, y+25, green)
++			}
++			y += h + 8
++		}
++	}
++
++	// The note field and the keys bar are pinned to the bottom.
++	keysH := 46.0
++	noteH := 46.0
++	ny := height - keysH - noteH - 8
++	if ny < y+8 {
++		ny = y + 8
++	}
++	noteFill, noteEdge := mix(bg, r.pal.text, 0.05), mix(bg, r.pal.text, 0.16)
++	if st.typing {
++		noteEdge = mix(bg, r.pal.accent, 0.8)
++	}
++	r.fillRoundRect(img, left, ny, right, ny+noteH-8, bandRadius, noteFill)
++	r.fillRing(img, roundRect(left, ny, right, ny+noteH-8, bandRadius), roundRect(left+1, ny+1, right-1, ny+noteH-9, bandRadius-1), noteEdge)
++	nf := face(false, cardBodyPt)
++	if st.note.text == "" {
++		hint := "Add a note for firstmate (i)"
++		if len(spec.Options) == 0 {
++			hint = "Write to firstmate"
++		}
++		text(hint, left+14, ny+24, nf, dim)
++	} else {
++		shown := st.note.text
++		for r.measure(nf, shown, tracking*cardBodyPt*s)/s > right-left-40 && len(shown) > 1 {
++			shown = shown[1:]
++		}
++		text(shown, left+14, ny+24, nf, r.pal.title)
++	}
++	if st.typing {
++		cx := left + 14 + r.measure(nf, st.note.text[:min(len(st.note.text), st.note.cur)], tracking*cardBodyPt*s)/s
++		cx = math.Min(cx, right-20)
++		r.fillRect(img, cx+1, ny+10, cx+2.5, ny+29, r.pal.accent)
++	}
++
++	ky := height - keysH
++	r.fillRect(img, 0, ky, width, ky+1, mix(bg, r.pal.text, 0.12))
++	hint := "j/k move · 1-9 or Enter choose · i note · Esc close"
++	if len(spec.Options) == 0 {
++		hint = "Enter send · Esc close"
++	}
++	if st.typing && len(spec.Options) > 0 {
++		hint = "Enter send with the highlighted option · Esc back"
++	}
++	text(hint, left, ky+28, face(false, 12), dim)
++	bf := face(true, 13)
++	primary := "Send"
++	pw := r.measure(bf, primary, tracking*13*s)/s + 32
++	r.fillRoundRect(img, right-pw, ky+9, right, ky+37, 7, r.pal.accent)
++	label2 := r.pal.bg
++	label2.A = 255
++	text(primary, right-pw+16, ky+28, bf, label2)
++	return img
++}
+diff --git a/main.go b/main.go
+index fbb7684..23f852e 100644
+--- a/main.go
++++ b/main.go
+@@ -164,6 +164,18 @@ func run(args []string) error {
+ 	case "hide":
+ 		return hidePane(name)
+ 
++	case "card":
++		fs := flag.NewFlagSet("card", flag.ContinueOnError)
++		theme := fs.String("theme", "terminal", "terminal (follow the Rex theme), light, or dark")
++		zoom := fs.Float64("zoom", defaultZoom(), "multiply the scale")
++		if err := fs.Parse(args); err != nil {
++			return err
++		}
++		if fs.NArg() != 1 {
++			return errors.New("card needs a FILE.json: status, title, sections, callout, rows, options, send")
++		}
++		return runCard(fs.Arg(0), viewOptions{theme: *theme, zoom: *zoom})
++
+ 	case "view":
+ 		fs := flag.NewFlagSet("view", flag.ContinueOnError)
+ 		theme := fs.String("theme", "terminal", "terminal (follow the Rex theme), light, or dark")

@@ -1,0 +1,22 @@
+From 9f0cc63abaaf933305b9cf23c5a7c3277adcb6b0 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Fri, 6 Nov 2026 09:52:01 -0600
+Subject: [PATCH 07/56] Widen the gap under the tab strip
+
+---
+ tabs.go | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/tabs.go b/tabs.go
+index 32a5d0f..2682213 100644
+--- a/tabs.go
++++ b/tabs.go
+@@ -18,7 +18,7 @@ type tab struct {
+ }
+ 
+ const (
+-	tabBarPad  = 10.0 // gap under the divider before the list
++	tabBarPad  = 22.0 // gap under the divider before the list
+ 	tabBarPt   = 34.0 + tabBarPad
+ 	tabPadX    = 9.0
+ 	tabGap     = 2.0

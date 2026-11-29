@@ -1,0 +1,95 @@
+From 9c884b4aae19679a54bff0cba37dfa59150b84e8 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 15:33:44 -0600
+Subject: [PATCH 46/56] Item moves scroll the whole item into view
+
+---
+ filter.go | 12 +++++++++++-
+ view.go   | 21 ++++++++++++++++++++-
+ 2 files changed, 31 insertions(+), 2 deletions(-)
+
+diff --git a/filter.go b/filter.go
+index 40b4b5f..c44b08b 100644
+--- a/filter.go
++++ b/filter.go
+@@ -2,6 +2,7 @@ package main
+ 
+ import (
+ 	"fmt"
++	"image/color"
+ 	"regexp"
+ 	"slices"
+ 	"strings"
+@@ -45,9 +46,18 @@ func filterStrip(text string) bool {
+ // minListRows is how many rows the scrolling list keeps before pinned groups give up their room.
+ const minListRows = 4
+ 
+-// barSurface is how far the bottom pinned bar's solid surface leans from the theme's background toward its text.
++// barSurface is how far the active item's solid band leans from the theme's background toward its text.
+ const barSurface = 0.06
+ 
++// footerFill is the bottom pinned bar's surface: the background a step toward the theme's green, so it never reads as the active item.
++func footerFill(p palette) color.RGBA {
++	green := p.ansi[2]
++	if green.A == 0 {
++		green = p.accent
++	}
++	return mix(p.bg, green, 0.12)
++}
++
+ // pinnedHotkey finds the link a pinned group binds to key.
+ func pinnedHotkey(ls []textLine, key rune) (textRun, bool) {
+ 	for _, l := range ls {
+diff --git a/view.go b/view.go
+index 7c08aaf..411089c 100644
+--- a/view.go
++++ b/view.go
+@@ -1097,7 +1097,7 @@ func runView(name string, opt viewOptions) error {
+ 			if force || changed || !pinSheet[i].valid || key != pinKey[i] {
+ 				r := &renderer{fonts: fonts, scale: scale, pal: drawPal(), clear: clear, expanded: expanded}
+ 				if i == 1 {
+-					r.fill = mix(r.pal.bg, r.pal.text, barSurface)
++					r.fill = footerFill(r.pal)
+ 				}
+ 				img := r.Render(pl, widthPx, pinRows[i]*cellH, 0)
+ 				next := sheet{id: imgID, height: pinRows[i] * cellH, valid: true}
+@@ -1473,6 +1473,21 @@ func runView(name string, opt viewOptions) error {
+ 		}
+ 		return i
+ 	}
++	// showItem scrolls so the whole item holding line i is in view, its top first when it is taller than the view.
++	showItem := func(i int) {
++		top, bot := math.Inf(1), math.Inf(-1)
++		for j := itemStart(i); j < len(lines) && lines[j].row == lines[i].row; j++ {
++			top = math.Min(top, lines[j].base-baselineOffset-lineH/2-flatBand)
++			bot = math.Max(bot, lines[j].base-baselineOffset+lineH/2+flatBand)
++		}
++		const room = 10.0
++		switch {
++		case bot-top+2*room > viewH || top-room < target:
++			scrollTo(math.Max(0, top-room))
++		case bot+room > target+viewH:
++			scrollTo(bot + room - viewH)
++		}
++	}
+ 	// skippable is a line the cursor passes over: blank lines and section headers, since only items take the cursor.
+ 	// The one exception is a section that starts folded ({folded}, like Done) and still is: its header is the only way in.
+ 	skippable := func(i int) bool {
+@@ -1502,6 +1517,9 @@ func runView(name string, opt viewOptions) error {
+ 			if l.row == row {
+ 				inside = false
+ 				place(firstStop(itemStart(i)), 0, false)
++				if tc.on && tc.line < len(lines) && lines[tc.line].flat {
++					showItem(tc.line)
++				}
+ 				return
+ 			}
+ 		}
+@@ -1561,6 +1579,7 @@ func runView(name string, opt viewOptions) error {
+ 		}
+ 		if items {
+ 			place(itemStart(j), 0, false)
++			showItem(tc.line)
+ 			return true
+ 		}
+ 		place(j, nearestCol(cellsOf(j), tc.want), true)

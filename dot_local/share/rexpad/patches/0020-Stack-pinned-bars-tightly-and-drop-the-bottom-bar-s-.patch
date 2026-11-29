@@ -1,0 +1,66 @@
+From f9fc8eb97da66076b2dd3964f76d65bf070a018a Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sat, 14 Nov 2026 16:39:56 -0600
+Subject: [PATCH 20/56] Stack pinned bars tightly and drop the bottom bar's
+ trailing pad
+
+---
+ filter.go | 16 +++++++++++++++-
+ view.go   |  9 +++++----
+ 2 files changed, 20 insertions(+), 5 deletions(-)
+
+diff --git a/filter.go b/filter.go
+index 421e9d2..6b273ca 100644
+--- a/filter.go
++++ b/filter.go
+@@ -70,7 +70,21 @@ func splitPins(l *List) (main, top, bottom *List) {
+ 	if len(top.Groups) == 0 && len(bottom.Groups) == 0 {
+ 		return l, top, bottom
+ 	}
+-	return main, top, bottom
++	return main, mergeUntitled(top), mergeUntitled(bottom)
++}
++
++// mergeUntitled runs untitled groups' items together as one group, so pinned bars stack without a group gap between them.
++func mergeUntitled(l *List) *List {
++	var out []Group
++	for _, g := range l.Groups {
++		if n := len(out); n > 0 && g.Title == "" && out[n-1].Title == "" {
++			out[n-1].Items = append(append([]Item(nil), out[n-1].Items...), g.Items...)
++			continue
++		}
++		out = append(out, g)
++	}
++	l.Groups = out
++	return l
+ }
+ 
+ func filtered(l *List, f string) *List {
+diff --git a/view.go b/view.go
+index 67bbf48..79435fc 100644
+--- a/view.go
++++ b/view.go
+@@ -571,18 +571,19 @@ func runView(name string, opt viewOptions) error {
+ 			stripRows = max(1, min(ws.rows-barRows-1, int(math.Round(tabBarPt*scale/float64(cellH)))))
+ 		}
+ 		// Pinned groups take whole rows above and below the list, as long as the list keeps a few.
+-		pinFor := func(pl *List) int {
++		// trim is room the part needn't show: the bottom bar's last pad and divider sit against the pane's edge.
++		pinFor := func(pl *List, trim float64) int {
+ 			if len(pl.Groups) == 0 {
+ 				return 0
+ 			}
+ 			r := &renderer{fonts: fonts, scale: scale, expanded: expanded}
+ 			r.wrapList(pl, float64(cellW*ws.cols)/scale-marginRight)
+ 			_, h := layout(pl)
+-			return int(math.Ceil(h * scale / float64(cellH)))
++			return int(math.Ceil((h - trim) * scale / float64(cellH)))
+ 		}
+-		pinRows = [2]int{pinFor(pinTop), 0}
++		pinRows = [2]int{pinFor(pinTop, 0), 0}
+ 		if !find.open {
+-			pinRows[1] = pinFor(pinBot)
++			pinRows[1] = pinFor(pinBot, flatPad+1)
+ 		}
+ 		for i := 1; i >= 0 && ws.rows-barRows-stripRows-pinRows[0]-pinRows[1] < minListRows; i-- {
+ 			pinRows[i] = 0

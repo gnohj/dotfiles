@@ -1,0 +1,35 @@
+From e3d638be5b2fd8d165fc64257233b18f90cf15e7 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 14:50:35 -0600
+Subject: [PATCH 37/56] Rex-style cursor band and a solid copy confirmation
+
+---
+ tabs.go | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/tabs.go b/tabs.go
+index fc84a2a..c40c9d0 100644
+--- a/tabs.go
++++ b/tabs.go
+@@ -182,8 +182,14 @@ func (r *renderer) tabBar(tabs []*tab, active, widthPx, heightPx int, pad float6
+ 		}
+ 	}
+ 	if stripNote != "" {
++		// A solid pill from the theme: its background a step toward its text, so the note reads over a clear pane.
+ 		nw := r.measure(labelFace, stripNote, track) / s
+-		r.textFace(img, stripNote, width-marginRight-tabPadX-nw, base, labelFace, r.pal.accent, 0)
++		x1 := width - marginRight
++		x0 := x1 - nw - 2*notePadX
++		y0, y1 := base-fontSize-3, base+6
++		r.fillRoundRect(img, x0, y0, x1, y1, (y1-y0)/2, mix(r.pal.bg, r.pal.text, 0.22))
++		r.fillRoundRect(img, x0+1, y0+1, x1-1, y1-1, (y1-y0)/2-1, mix(r.pal.bg, r.pal.text, 0.10))
++		r.textFace(img, stripNote, x0+notePadX, base, labelFace, r.pal.title, 0)
+ 	}
+ 	r.fillRect(img, 0, bottom-1, width, bottom, r.pal.divider)
+ 	return img, edges
+@@ -191,3 +197,5 @@ func (r *renderer) tabBar(tabs []*tab, active, widthPx, heightPx int, pad float6
+ 
+ // stripNote is a passing message drawn at the strip's right end, such as a copy confirmation.
+ var stripNote string
++
++const notePadX = 10.0

@@ -1,0 +1,119 @@
+From 198c30c03eb2db13eeeffa0ec7d5f788b1eb8798 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 11:24:45 -0600
+Subject: [PATCH 21/56] Tighten the tab bar over a pinned bar and r ule the bar
+ under the filters
+
+---
+ render.go |  8 +++++++-
+ tabs.go   | 15 ++++++++-------
+ view.go   | 10 +++++++---
+ 3 files changed, 22 insertions(+), 11 deletions(-)
+
+diff --git a/render.go b/render.go
+index e5499ec..b7383c0 100644
+--- a/render.go
++++ b/render.go
+@@ -235,6 +235,7 @@ type row struct {
+ 	group  *Group
+ 	item   *Item
+ 	folded bool // a header whose items the viewer has folded away
++	rule   bool // a flat item right under the filter strip draws a divider above itself
+ }
+ 
+ func layout(l *List) (rows []row, height float64) { return layoutVis(l, nil) }
+@@ -298,7 +299,9 @@ func layoutOpen(l *List, open []float64) (rows []row, height float64) {
+ 			ex := it.extra()
+ 			h := itemPitch + ex // a wrapped item is taller by its extra lines
+ 			// Folding, the item stays centered in its shrinking slot.
+-			rows = append(rows, row{kind: rowItem, center: cursor + wi*h/2 - ex/2, extra: ex, group: g, item: it})
++			n := len(rows)
++			rule := it.lines.lead != nil && n > 0 && rows[n-1].kind == rowItem && rows[n-1].item.lines.bare
++			rows = append(rows, row{kind: rowItem, center: cursor + wi*h/2 - ex/2, extra: ex, group: g, item: it, rule: rule})
+ 			if wi > 0 {
+ 				bottom = math.Max(bottom, cursor+wi*h+marginBot)
+ 			}
+@@ -445,6 +448,9 @@ func (r *renderer) row(img *image.RGBA, i int, rw row, left, right, cy float64)
+ 		}
+ 		r.fillRect(img, left, cy+dividerOffset, right, cy+dividerOffset+1, r.pal.divider)
+ 	case rowItem:
++		if rw.rule {
++			r.fillRect(img, left, cy-itemPitch/2, right, cy-itemPitch/2+1, r.pal.divider)
++		}
+ 		r.item(img, rw.item, left, right, cy, r.marks[i], r.pal.groupColor(rw.group.Color))
+ 	}
+ }
+diff --git a/tabs.go b/tabs.go
+index 2682213..f68d0a8 100644
+--- a/tabs.go
++++ b/tabs.go
+@@ -18,11 +18,12 @@ type tab struct {
+ }
+ 
+ const (
+-	tabBarPad  = 22.0 // gap under the divider before the list
+-	tabBarPt   = 34.0 + tabBarPad
+-	tabPadX    = 9.0
+-	tabGap     = 2.0
+-	underlineH = 2.0
++	tabBarPad   = 22.0 // gap under the divider before the list
++	tabBarTight = 2.0  // the gap when a pinned bar sits right under it
++	tabBarH     = 34.0
++	tabPadX     = 9.0
++	tabGap      = 2.0
++	underlineH  = 2.0
+ )
+ 
+ // parseTabs reads "Board=firstmate,Outputs=firstmate.outputs" into tabs.
+@@ -85,7 +86,7 @@ func (t *tab) refresh(showing bool) bool {
+ 
+ // tabBar draws the strip: each label, the active one bold and underlined,
+ // a dot on any with unseen items. It returns each tab's left and right edge in points.
+-func (r *renderer) tabBar(tabs []*tab, active, widthPx, heightPx int) (*image.RGBA, [][2]float64) {
++func (r *renderer) tabBar(tabs []*tab, active, widthPx, heightPx int, pad float64) (*image.RGBA, [][2]float64) {
+ 	img := image.NewRGBA(image.Rect(0, 0, widthPx, heightPx))
+ 	if !r.clear {
+ 		draw.Draw(img, img.Bounds(), image.NewUniform(r.pal.bg), image.Point{}, draw.Src)
+@@ -113,7 +114,7 @@ func (r *renderer) tabBar(tabs []*tab, active, widthPx, heightPx int) (*image.RG
+ 	if a := spans[active]; a.x1 > width-marginRight {
+ 		shift = a.x1 - (width - marginRight)
+ 	}
+-	bottom := height - tabBarPad
++	bottom := height - pad
+ 	base := bottom - 11
+ 	edges := make([][2]float64, len(tabs))
+ 	yellow := r.pal.ansi[3]
+diff --git a/view.go b/view.go
+index 79435fc..503a6b1 100644
+--- a/view.go
++++ b/view.go
+@@ -567,8 +567,12 @@ func runView(name string, opt viewOptions) error {
+ 			barRows = max(1, min(ws.rows-1, int(math.Round(findBarPt*scale/float64(cellH)))))
+ 		}
+ 		stripRows = 0
++		tabPad := tabBarPad
++		if len(pinTop.Groups) > 0 {
++			tabPad = tabBarTight
++		}
+ 		if len(tabs) > 1 {
+-			stripRows = max(1, min(ws.rows-barRows-1, int(math.Round(tabBarPt*scale/float64(cellH)))))
++			stripRows = max(1, min(ws.rows-barRows-1, int(math.Ceil((tabBarH+tabPad)*scale/float64(cellH)))))
+ 		}
+ 		// Pinned groups take whole rows above and below the list, as long as the list keeps a few.
+ 		// trim is room the part needn't show: the bottom bar's last pad and divider sit against the pane's edge.
+@@ -1067,13 +1071,13 @@ func runView(name string, opt viewOptions) error {
+ 			for i, t := range tabs {
+ 				t.refresh(i == curTab)
+ 			}
+-			key := fmt.Sprint(curTab, drawPal(), ws, stripRows)
++			key := fmt.Sprint(curTab, drawPal(), ws, stripRows, tabPad)
+ 			for _, t := range tabs {
+ 				key += fmt.Sprint(t.unread)
+ 			}
+ 			if force || changed || !tabStrip.valid || key != tabKey {
+ 				r := &renderer{fonts: fonts, scale: scale, pal: drawPal(), clear: clear}
+-				img, edges := r.tabBar(tabs, curTab, widthPx, stripRows*cellH)
++				img, edges := r.tabBar(tabs, curTab, widthPx, stripRows*cellH, tabPad)
+ 				next := sheet{id: imgID, height: stripRows * cellH, valid: true}
+ 				imgID++
+ 				if err := kittyUpload(w, img, next.id); err == nil {

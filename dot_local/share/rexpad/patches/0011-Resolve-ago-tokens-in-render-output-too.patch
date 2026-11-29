@@ -1,0 +1,29 @@
+From e949d01ec96cc19157f645f7c3f58a6a753c84ca Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Fri, 6 Nov 2026 12:42:59 -0600
+Subject: [PATCH 11/56] Resolve {ago:} tokens in render output too
+
+---
+ main.go | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/main.go b/main.go
+index e906593..709cfbe 100644
+--- a/main.go
++++ b/main.go
+@@ -13,6 +13,7 @@ import (
+ 	"os"
+ 	"strconv"
+ 	"strings"
++	"time"
+ )
+ 
+ const usage = `rexpad: show an agent's todo list in a Rex pane (kitty graphics)
+@@ -199,6 +200,7 @@ func run(args []string) error {
+ 		if err != nil {
+ 			return err
+ 		}
++		l.resolveAges(time.Now())
+ 		fonts, err := loadFonts()
+ 		if err != nil {
+ 			return err

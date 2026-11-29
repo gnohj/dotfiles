@@ -1,0 +1,51 @@
+From d7ccdeadce1b55b065be36962364d779af0ec37c Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 15:40:07 -0600
+Subject: [PATCH 49/56] Footer colour reaches the pane edge through Rex's
+ padding fill
+
+---
+ view.go | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/view.go b/view.go
+index f58d1f9..7ffcd3c 100644
+--- a/view.go
++++ b/view.go
+@@ -434,6 +434,7 @@ func runView(name string, opt viewOptions) error {
+ 		pinBot    = &List{}    // and below it
+ 		pinRows   [2]int       // rows each pinned part takes, top then bottom
+ 		pinBotPt  float64      // the bottom part's content height in points, without its last pad and divider
++		edgeRow   int          // the terminal row painted in the footer's colour, so Rex can extend it into its bottom padding; 0 for none
+ 		pinSheet  [2]sheet     // their images; valid while placed
+ 		pinKey    [2]string    // what each last showed, to skip redraws
+ 		tabStrip  sheet        // the strip's image; valid while it's placed
+@@ -1089,6 +1090,10 @@ func runView(name string, opt viewOptions) error {
+ 					kittyDelete(w, pinSheet[i].id)
+ 				}
+ 				pinSheet[i], pinKey[i] = sheet{}, ""
++				if i == 1 && edgeRow != 0 {
++					fmt.Fprintf(w, "\x1b7\x1b[%d;1H\x1b[0m\x1b[2K\x1b8", edgeRow)
++					edgeRow = 0
++				}
+ 				continue
+ 			}
+ 			row := 1 + stripRows
+@@ -1120,6 +1125,17 @@ func runView(name string, opt viewOptions) error {
+ 						kittyDelete(w, pinSheet[i].id)
+ 					}
+ 					pinSheet[i], pinKey[i] = next, key
++					if i == 1 {
++						// The footer's last row of cells, under the image, takes its colour: Rex's "Fill with program colors"
++						// extends edge cells into the pane padding, so the footer reaches the pane's edge.
++						last := row + h - 1
++						if edgeRow != 0 && edgeRow != last {
++							fmt.Fprintf(w, "\x1b7\x1b[%d;1H\x1b[0m\x1b[2K\x1b8", edgeRow)
++						}
++						c := footerFill(drawPal())
++						fmt.Fprintf(w, "\x1b7\x1b[%d;1H\x1b[48;2;%d;%d;%dm%s\x1b[0m\x1b8", last, c.R, c.G, c.B, strings.Repeat(" ", ws.cols))
++						edgeRow = last
++					}
+ 				}
+ 			}
+ 		}

@@ -1,0 +1,343 @@
+From 98841d4506842f601f5141c4c1a42089ebb580b2 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sat, 14 Nov 2026 16:36:56 -0600
+Subject: [PATCH 19/56] Filter chips from item categories and pinned groups
+ above and below the list
+
+---
+ filter.go |  40 +++++++++++++++--
+ model.go  |  16 +++++--
+ view.go   | 126 ++++++++++++++++++++++++++++++++++++++++++++++--------
+ 3 files changed, 158 insertions(+), 24 deletions(-)
+
+diff --git a/filter.go b/filter.go
+index 217e369..421e9d2 100644
+--- a/filter.go
++++ b/filter.go
+@@ -6,12 +6,12 @@ import (
+ 	"strings"
+ )
+ 
+-// Items can carry a "{f:name}" category. A list with categories shows a strip of filter chips above it,
++// Items can carry a "{f:name}" category, shown on its chip with the first letter raised. A list with categories shows a strip of filter chips above it,
+ // "All" first and then each category in the order it first appears, each counting its open items; a chip's link filters the view.
+ 
+ const filterURL = "https://rexpad.invalid/filter/"
+ 
+-var filterTokenRE = regexp.MustCompile(`\s*\{f:([a-z0-9-]+)\}`)
++var filterTokenRE = regexp.MustCompile(`\s*\{f:([A-Za-z0-9-]+)\}`)
+ 
+ // activeFilter is the category the viewer shows, "" for all.
+ var activeFilter string
+@@ -39,6 +39,40 @@ func filterStrip(text string) bool {
+ }
+ 
+ // filtered is l showing only category f, under its strip of filter chips; a list without categories comes back as is.
++// minListRows is how many rows the scrolling list keeps before pinned groups give up their room.
++const minListRows = 4
++
++// pinnedHotkey finds the link a pinned group binds to key.
++func pinnedHotkey(ls []textLine, key rune) (textRun, bool) {
++	for _, l := range ls {
++		for _, run := range l.runs {
++			if k, _ := splitHotkey(run.title); k == key && run.url != "" {
++				return run, true
++			}
++		}
++	}
++	return textRun{}, false
++}
++
++// splitPins takes the pinned groups out of l: the top ones in order, then the rest of the list, then the bottom ones.
++func splitPins(l *List) (main, top, bottom *List) {
++	main, top, bottom = &List{NextID: l.NextID, collapsed: l.collapsed, ticks: l.ticks}, &List{}, &List{}
++	for _, g := range l.Groups {
++		switch g.Pin {
++		case "top":
++			top.Groups = append(top.Groups, g)
++		case "bottom":
++			bottom.Groups = append(bottom.Groups, g)
++		default:
++			main.Groups = append(main.Groups, g)
++		}
++	}
++	if len(top.Groups) == 0 && len(bottom.Groups) == 0 {
++		return l, top, bottom
++	}
++	return main, top, bottom
++}
++
+ func filtered(l *List, f string) *List {
+ 	var names []string
+ 	counts, total := map[string]int{}, 0
+@@ -70,7 +104,7 @@ func filtered(l *List, f string) *List {
+ 		parts = append(parts, chip(strings.ToUpper(n[:1])+n[1:], n, counts[n]))
+ 	}
+ 	out := &List{NextID: l.NextID, collapsed: l.collapsed, ticks: l.ticks}
+-	out.Groups = append(out.Groups, Group{Items: []Item{{ID: -1, Text: strings.Join(parts, " "), Status: StatusPending}}})
++	out.Groups = append(out.Groups, Group{Pin: "top", Items: []Item{{ID: -1, Text: strings.Join(parts, " "), Status: StatusPending}}})
+ 	for _, g := range l.Groups {
+ 		ng := g
+ 		ng.Items = nil
+diff --git a/model.go b/model.go
+index 71dec09..9f89381 100644
+--- a/model.go
++++ b/model.go
+@@ -45,7 +45,9 @@ type Group struct {
+ 	// Folded starts the group folded each time it appears, until the viewer opens it.
+ 	Folded bool `json:"folded,omitempty"`
+ 	// At is when the group's contents were posted (Unix seconds); the viewer shows its age.
+-	At    int64  `json:"at,omitempty"`
++	At int64 `json:"at,omitempty"`
++	// Pin keeps the group fixed above ("top") or below ("bottom") the scrolling list in the viewer.
++	Pin   string `json:"pin,omitempty"`
+ 	Items []Item `json:"items"`
+ }
+ 
+@@ -236,6 +238,7 @@ var (
+ 	colorRE   = regexp.MustCompile(`\s*\{([a-z]+)\}$`)
+ 	foldedRE  = regexp.MustCompile(`\s*\{folded\}$`)
+ 	atRE      = regexp.MustCompile(`\s*\{at:(\d+)\}$`)
++	pinRE     = regexp.MustCompile(`\s*\{pin:(top|bottom)\}$`)
+ 	agoRE     = regexp.MustCompile(`\{ago:(\d+)\}`)
+ )
+ 
+@@ -244,6 +247,7 @@ var (
+ //	# Group title {yellow}   (an optional ANSI color name for its ring)
+ //	# Group title {folded}   (starts folded when it appears; after any color)
+ //	# Group title {at:1793973000}   (posted at that Unix time; before any color)
++//	# {pin:bottom}           (fixed above or below the scrolling list in the viewer; last of all)
+ //	- [ ] pending item
+ //	- [~] active item        ([>] and [/] also mean active)
+ //	- [x] done item
+@@ -261,6 +265,9 @@ func parseMarkdown(src string) (*List, error) {
+ 			continue
+ 		case headingRE.MatchString(trimmed) && !indented:
+ 			g := Group{Title: headingRE.FindStringSubmatch(trimmed)[1]}
++			if m := pinRE.FindStringSubmatch(g.Title); m != nil {
++				g.Title, g.Pin = strings.TrimSpace(g.Title[:len(g.Title)-len(m[0])]), m[1]
++			}
+ 			if foldedRE.MatchString(g.Title) {
+ 				g.Title, g.Folded = foldedRE.ReplaceAllString(g.Title, ""), true
+ 			}
+@@ -385,8 +392,8 @@ func (l *List) markdown(withIDs bool) string {
+ 		if gi > 0 {
+ 			b.WriteString("\n")
+ 		}
+-		if g.Title != "" {
+-			fmt.Fprintf(&b, "# %s", g.Title)
++		if g.Title != "" || g.Pin != "" {
++			b.WriteString(strings.TrimSpace("# " + g.Title))
+ 			if g.At > 0 {
+ 				fmt.Fprintf(&b, " {at:%d}", g.At)
+ 			}
+@@ -396,6 +403,9 @@ func (l *List) markdown(withIDs bool) string {
+ 			if g.Folded {
+ 				b.WriteString(" {folded}")
+ 			}
++			if g.Pin != "" {
++				fmt.Fprintf(&b, " {pin:%s}", g.Pin)
++			}
+ 			b.WriteString("\n")
+ 		}
+ 		for _, it := range g.Items {
+diff --git a/view.go b/view.go
+index daeb685..67bbf48 100644
+--- a/view.go
++++ b/view.go
+@@ -422,13 +422,19 @@ func runView(name string, opt viewOptions) error {
+ 		menus    = make(chan menuReply, 4)
+ 		cell     [2]int // the last frame's cell size in pixels, for clicks
+ 
+-		tabs     = opt.tabs
+-		curTab   int
+-		tabRows  int          // rows the strip takes at the top, 0 without tabs
+-		tabStrip sheet        // the strip's image; valid while it's placed
+-		tabKey   string       // what the strip last showed, to skip redraws
+-		tabEdges [][2]float64 // each tab's left and right edge in points, for clicks
+-		tabState []tabView
++		tabs      = opt.tabs
++		curTab    int
++		tabRows   int          // rows above the list: the strip and the top pinned groups
++		stripRows int          // rows the strip takes at the top, 0 without tabs
++		pinTop    = &List{}    // groups pinned above the scrolling list
++		pinBot    = &List{}    // and below it
++		pinRows   [2]int       // rows each pinned part takes, top then bottom
++		pinSheet  [2]sheet     // their images; valid while placed
++		pinKey    [2]string    // what each last showed, to skip redraws
++		tabStrip  sheet        // the strip's image; valid while it's placed
++		tabKey    string       // what the strip last showed, to skip redraws
++		tabEdges  [][2]float64 // each tab's left and right edge in points, for clicks
++		tabState  []tabView
+ 	)
+ 	for i, t := range tabs {
+ 		if t.list == name {
+@@ -512,7 +518,7 @@ func runView(name string, opt viewOptions) error {
+ 		if stamp != lastStamp {
+ 			if l, err := loadList(path); err == nil {
+ 				l.resolveAges(time.Now())
+-				l = filtered(l, activeFilter)
++				l, pinTop, pinBot = splitPins(filtered(l, activeFilter))
+ 				foldArrivals(l, shownGrp, folded)
+ 				l.collapsed = folded
+ 				old, oldGeo := list, geo
+@@ -560,11 +566,29 @@ func runView(name string, opt viewOptions) error {
+ 		if find.open && ws.rows > 1 {
+ 			barRows = max(1, min(ws.rows-1, int(math.Round(findBarPt*scale/float64(cellH)))))
+ 		}
+-		tabRows = 0
++		stripRows = 0
+ 		if len(tabs) > 1 {
+-			tabRows = max(1, min(ws.rows-barRows-1, int(math.Round(tabBarPt*scale/float64(cellH)))))
++			stripRows = max(1, min(ws.rows-barRows-1, int(math.Round(tabBarPt*scale/float64(cellH)))))
+ 		}
+-		rows := ws.rows - barRows - tabRows
++		// Pinned groups take whole rows above and below the list, as long as the list keeps a few.
++		pinFor := func(pl *List) int {
++			if len(pl.Groups) == 0 {
++				return 0
++			}
++			r := &renderer{fonts: fonts, scale: scale, expanded: expanded}
++			r.wrapList(pl, float64(cellW*ws.cols)/scale-marginRight)
++			_, h := layout(pl)
++			return int(math.Ceil(h * scale / float64(cellH)))
++		}
++		pinRows = [2]int{pinFor(pinTop), 0}
++		if !find.open {
++			pinRows[1] = pinFor(pinBot)
++		}
++		for i := 1; i >= 0 && ws.rows-barRows-stripRows-pinRows[0]-pinRows[1] < minListRows; i-- {
++			pinRows[i] = 0
++		}
++		tabRows = stripRows + pinRows[0]
++		rows := ws.rows - barRows - tabRows - pinRows[1]
+ 		if rows != listRows {
+ 			changed, listRows = true, rows
+ 		}
+@@ -1009,21 +1033,50 @@ func runView(name string, opt viewOptions) error {
+ 		}
+ 		lastFind = barKey
+ 
+-		if tabRows > 0 {
++		for i, pl := range []*List{pinTop, pinBot} {
++			if pinRows[i] == 0 {
++				if pinSheet[i].valid {
++					kittyDelete(w, pinSheet[i].id)
++				}
++				pinSheet[i], pinKey[i] = sheet{}, ""
++				continue
++			}
++			row := 1 + stripRows
++			if i == 1 {
++				row = 1 + tabRows + rows
++			}
++			key := fmt.Sprint(pl.markdown(false), drawPal(), ws, pinRows[i], row, activeFilter, len(expanded))
++			if force || changed || !pinSheet[i].valid || key != pinKey[i] {
++				r := &renderer{fonts: fonts, scale: scale, pal: drawPal(), clear: clear, expanded: expanded}
++				img := r.Render(pl, widthPx, pinRows[i]*cellH, 0)
++				next := sheet{id: imgID, height: pinRows[i] * cellH, valid: true}
++				imgID++
++				if err := kittyUpload(w, img, next.id); err == nil {
++					h := pinRows[i]
++					guarded(false, func() { kittyPlaceAt(w, row, next.id, 0, widthPx, h*cellH, ws.cols, h) })
++					if pinSheet[i].valid {
++						kittyDelete(w, pinSheet[i].id)
++					}
++					pinSheet[i], pinKey[i] = next, key
++				}
++			}
++		}
++
++		if stripRows > 0 {
+ 			for i, t := range tabs {
+ 				t.refresh(i == curTab)
+ 			}
+-			key := fmt.Sprint(curTab, drawPal(), ws, tabRows)
++			key := fmt.Sprint(curTab, drawPal(), ws, stripRows)
+ 			for _, t := range tabs {
+ 				key += fmt.Sprint(t.unread)
+ 			}
+ 			if force || changed || !tabStrip.valid || key != tabKey {
+ 				r := &renderer{fonts: fonts, scale: scale, pal: drawPal(), clear: clear}
+-				img, edges := r.tabBar(tabs, curTab, widthPx, tabRows*cellH)
+-				next := sheet{id: imgID, height: tabRows * cellH, valid: true}
++				img, edges := r.tabBar(tabs, curTab, widthPx, stripRows*cellH)
++				next := sheet{id: imgID, height: stripRows * cellH, valid: true}
+ 				imgID++
+ 				if err := kittyUpload(w, img, next.id); err == nil {
+-					guarded(false, func() { kittyPlaceAt(w, 1, next.id, 0, widthPx, tabRows*cellH, ws.cols, tabRows) })
++					guarded(false, func() { kittyPlaceAt(w, 1, next.id, 0, widthPx, stripRows*cellH, ws.cols, stripRows) })
+ 					if tabStrip.valid {
+ 						kittyDelete(w, tabStrip.id)
+ 					}
+@@ -1248,7 +1301,25 @@ func runView(name string, opt viewOptions) error {
+ 		draw(true)
+ 	}
+ 	// openLink opens a plain link, or the confirm strip or dropdown its title asks for.
+-	openLink := func(lr linkRect) {
++	var openLink func(lr linkRect)
++	// pinClick opens the link or detail under a click at cell (col, row) of a pinned part.
++	pinClick := func(pl *List, col, row int, alt bool) {
++		x := (float64(col-1) + 0.5) * float64(cell[0]) / scale
++		y := (float64(row-1) + 0.5) * float64(cell[1]) / scale
++		r := &renderer{fonts: fonts, scale: scale, pal: pal, expanded: expanded}
++		links, toggles := r.hits(pl, float64(cell[0]*lastSize.cols)/scale, nil)
++		if key := toggleAt(toggles, x, y, alt, [2]float64{float64(cell[0]) / scale / 2, float64(cell[1]) / scale / 2}); key != "" {
++			toggleDetail(key)
++			return
++		}
++		for _, lr := range links {
++			if x >= lr.x0-2 && x <= lr.x1+2 && y >= lr.y0-2 && y <= lr.y1+2 {
++				openLink(lr)
++				return
++			}
++		}
++	}
++	openLink = func(lr linkRect) {
+ 		if name, ok := isFilterLink(lr.url); ok {
+ 			activeFilter, lastStamp, tc.on = name, "", false
+ 			follow, manual, target, shown = !opt.top, 0, 0, 0
+@@ -1510,6 +1581,18 @@ func runView(name string, opt viewOptions) error {
+ 			if ensureCursor(); tc.on && tc.line < len(lines) {
+ 				if run, ok := hotkeyRun(lines, tc.line, k.code); ok {
+ 					openLink(linkRect{run.x, lines[tc.line].base - lineH + 4, run.x + run.w, lines[tc.line].base + 5, run.url, run.title})
++					break
++				}
++			}
++			// A pinned group's hotkeys work from anywhere, since the cursor never sits on it.
++			if cell[0] > 0 {
++				r := &renderer{fonts: fonts, scale: scale, pal: pal, expanded: expanded}
++				w := float64(cell[0]*lastSize.cols) / scale
++				for _, pl := range []*List{pinTop, pinBot} {
++					if run, ok := pinnedHotkey(r.textLines(pl, w), k.code); ok {
++						openLink(linkRect{run.x, 0, run.x + run.w, 0, run.url, run.title})
++						break
++					}
+ 				}
+ 			}
+ 		case tc.on && k.is(keyEscape, 0):
+@@ -1602,7 +1685,7 @@ func runView(name string, opt viewOptions) error {
+ 				if cell[0] == 0 {
+ 					break
+ 				}
+-				if ev.click[1] <= tabRows {
++				if ev.click[1] <= stripRows {
+ 					x := (float64(ev.click[0]-1) + 0.5) * float64(cell[0]) / scale
+ 					for i, e := range tabEdges {
+ 						if x >= e[0]-tabGap/2 && x <= e[1]+tabGap/2 {
+@@ -1612,8 +1695,15 @@ func runView(name string, opt viewOptions) error {
+ 					}
+ 					break
+ 				}
++				if ev.click[1] <= tabRows {
++					pinClick(pinTop, ev.click[0], ev.click[1]-stripRows, ev.alt)
++					break
++				}
+ 				ev.click[1] -= tabRows
+ 				if ev.click[1] > listRows {
++					if ev.click[1]-listRows <= pinRows[1] {
++						pinClick(pinBot, ev.click[0], ev.click[1]-listRows, ev.alt)
++					}
+ 					break // the find bar
+ 				}
+ 				x := (float64(ev.click[0]-1) + 0.5) * float64(cell[0]) / scale

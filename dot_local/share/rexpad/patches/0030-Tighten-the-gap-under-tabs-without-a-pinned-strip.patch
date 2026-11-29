@@ -1,0 +1,37 @@
+From 4a650f674ff25b29efe3c37277778a18d4f5d412 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 14:25:09 -0600
+Subject: [PATCH 30/56] Tighten the gap under tabs without a pinned strip
+
+---
+ tabs.go | 4 ++--
+ view.go | 1 +
+ 2 files changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/tabs.go b/tabs.go
+index c3245bc..10d2a07 100644
+--- a/tabs.go
++++ b/tabs.go
+@@ -19,8 +19,8 @@ type tab struct {
+ }
+ 
+ const (
+-	tabBarPad   = 22.0 // gap under the divider before the list
+-	tabBarTight = 4.0  // the gap when a pinned bar sits right under it
++	tabBarPad   = 6.0 // gap under the divider before the list
++	tabBarTight = 4.0 // the gap when a pinned bar sits right under it
+ 	tabBarH     = 28.0
+ 	tabPadX     = 9.0
+ 	tabCountGap = 6.0 // between a tab's label and its count
+diff --git a/view.go b/view.go
+index 1a415d8..e4c2de8 100644
+--- a/view.go
++++ b/view.go
+@@ -604,6 +604,7 @@ func runView(name string, opt viewOptions) error {
+ 					tabShift, pinOff = slack/3, tabPt+slack*2/3
+ 				} else {
+ 					stripRows = rowsOf(tabPt)
++					tabShift = math.Max(0, float64(stripRows*cellH)/scale-tabPt) / 2
+ 				}
+ 				stripRows = max(1, min(ws.rows-barRows-1, stripRows))
+ 			} else if hasTop {

@@ -1,0 +1,42 @@
+From 9f7c155841dbb6a5fcdf449a0442c1a89525812b Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 14:39:15 -0600
+Subject: [PATCH 34/56] Stronger themed row rules and cursor band
+
+---
+ cursor.go | 4 ++--
+ render.go | 4 ++--
+ 2 files changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/cursor.go b/cursor.go
+index 22092e7..f1fa6e8 100644
+--- a/cursor.go
++++ b/cursor.go
+@@ -256,9 +256,9 @@ const flatBand = 6.0
+ // cursorBand tints the cursorline's band from top to bottom, in content points.
+ func (r *renderer) cursorBand(img *image.RGBA, top, bot, width, offset float64) {
+ 	// The theme's own text and accent, blended, laid over the background: it follows every theme's hue and brightness.
+-	share := 0.10
++	share := 0.14
+ 	if luminance(r.pal.bg) < 0.18 {
+-		share = 0.14
++		share = 0.20
+ 	}
+ 	tint := mix(r.pal.text, r.pal.accent, 0.5)
+ 	r.fillRoundRect(img, marginLeft-activeInset+1, top-offset, width-marginRight+activeInset-1, bot-offset, 4, premul(tint, share))
+diff --git a/render.go b/render.go
+index 5ecbbbf..8217445 100644
+--- a/render.go
++++ b/render.go
+@@ -469,9 +469,9 @@ func (r *renderer) row(img *image.RGBA, i int, rw row, left, right, cy float64)
+ 
+ // ruleColor is the line between flat rows: the theme's text a step stronger than the divider gray, so rows separate over a clear pane.
+ func (r *renderer) ruleColor() color.RGBA {
+-	share := 0.14
++	share := 0.20
+ 	if luminance(r.pal.bg) < 0.18 {
+-		share = 0.22
++		share = 0.32
+ 	}
+ 	if r.clear {
+ 		return premul(r.pal.text, share)

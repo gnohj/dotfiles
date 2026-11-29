@@ -1,0 +1,29 @@
+From 1375c12d66ec121551f89920f6ac48288a4aee87 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 16:34:53 -0600
+Subject: [PATCH 55/56] Cursor band fills the row slot to match section cards
+
+---
+ view.go | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/view.go b/view.go
+index f777835..e76738c 100644
+--- a/view.go
++++ b/view.go
+@@ -964,9 +964,12 @@ func runView(name string, opt viewOptions) error {
+ 						top, bot := tl.base-baselineOffset-lineH/2-2, tl.base-baselineOffset+lineH/2+2
+ 						flat := tl.flat || strings.HasPrefix(tl.toggle, groupToggle)
+ 						if tl.flat {
+-							for _, l2 := range ls {
+-								if l2.row == tl.row {
+-									top, bot = math.Min(top, l2.base-baselineOffset-lineH/2-flatBand), math.Max(bot, l2.base-baselineOffset+lineH/2+flatBand)
++							// The band fills the item's row slot, divider to divider, so it lines up with its section's box.
++							if rws, _ := layout(list); tl.row < len(rws) {
++								rw := rws[tl.row]
++								top, bot = rw.center-itemPitch/2, rw.center+itemPitch/2+rw.extra
++								if tl.row == 0 || rws[tl.row-1].kind != rowItem || rws[tl.row-1].group != rw.group {
++									top -= flatBand // the first item reaches up to the box's top edge
+ 								}
+ 							}
+ 						}

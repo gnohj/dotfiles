@@ -1,0 +1,62 @@
+From ea51e3cbde3c9b5b03ab2a4f0d236b0196bfaeb7 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 15:38:06 -0600
+Subject: [PATCH 48/56] Footer pinned to the bottom edge, no trailing divider
+
+---
+ view.go | 18 ++++++++++++++++--
+ 1 file changed, 16 insertions(+), 2 deletions(-)
+
+diff --git a/view.go b/view.go
+index 411089c..f58d1f9 100644
+--- a/view.go
++++ b/view.go
+@@ -433,6 +433,7 @@ func runView(name string, opt viewOptions) error {
+ 		pinTop    = &List{}    // groups pinned above the scrolling list
+ 		pinBot    = &List{}    // and below it
+ 		pinRows   [2]int       // rows each pinned part takes, top then bottom
++		pinBotPt  float64      // the bottom part's content height in points, without its last pad and divider
+ 		pinSheet  [2]sheet     // their images; valid while placed
+ 		pinKey    [2]string    // what each last showed, to skip redraws
+ 		tabStrip  sheet        // the strip's image; valid while it's placed
+@@ -622,6 +623,7 @@ func runView(name string, opt viewOptions) error {
+ 			place(false, false)
+ 		}
+ 		tabRows = stripRows + pinRows[0]
++		pinBotPt = pinPt[1]
+ 		rows := ws.rows - barRows - tabRows - pinRows[1]
+ 		if rows != listRows {
+ 			changed, listRows = true, rows
+@@ -1096,10 +1098,19 @@ func runView(name string, opt viewOptions) error {
+ 			key := fmt.Sprint(pl.markdown(false), drawPal(), ws, pinRows[i], row, activeFilter, len(expanded))
+ 			if force || changed || !pinSheet[i].valid || key != pinKey[i] {
+ 				r := &renderer{fonts: fonts, scale: scale, pal: drawPal(), clear: clear, expanded: expanded}
++				var img *image.RGBA
+ 				if i == 1 {
++					// The footer sits on the pane's bottom edge: draw it at its own height and pin it to the bottom, so the
++					// rows' rounding becomes padding above it and its last pad and divider drop off the edge.
+ 					r.fill = footerFill(r.pal)
++					content := r.Render(pl, widthPx, int(math.Ceil((pinBotPt+flatPad+1)*scale)), 0)
++					img = image.NewRGBA(image.Rect(0, 0, widthPx, pinRows[i]*cellH))
++					draw.Draw(img, img.Bounds(), image.NewUniform(r.fill), image.Point{}, draw.Src)
++					y := pinRows[i]*cellH - int(math.Round(pinBotPt*scale))
++					draw.Draw(img, content.Bounds().Add(image.Pt(0, y)), content, image.Point{}, draw.Src)
++				} else {
++					img = r.Render(pl, widthPx, pinRows[i]*cellH, 0)
+ 				}
+-				img := r.Render(pl, widthPx, pinRows[i]*cellH, 0)
+ 				next := sheet{id: imgID, height: pinRows[i] * cellH, valid: true}
+ 				imgID++
+ 				if err := kittyUpload(w, img, next.id); err == nil {
+@@ -1929,7 +1940,10 @@ func runView(name string, opt viewOptions) error {
+ 				ev.click[1] -= tabRows
+ 				if ev.click[1] > listRows {
+ 					if ev.click[1]-listRows <= pinRows[1] {
+-						pinClick(pinBot, ev.click[0], ev.click[1]-listRows, ev.alt)
++						// The footer's content is pinned to its bottom, so a click's height is measured from where it starts.
++						shift := float64(pinRows[1]*cell[1])/scale - pinBotPt
++						y := (float64(ev.click[1]-listRows-1)+0.5)*float64(cell[1])/scale - shift
++						pinClickAt(pinBot, ev.click[0], y, ev.alt)
+ 					}
+ 					break // the find bar
+ 				}

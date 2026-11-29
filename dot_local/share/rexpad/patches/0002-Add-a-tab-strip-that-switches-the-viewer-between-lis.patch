@@ -1,0 +1,492 @@
+From 816546524004c726267d7b5e0280366d19874a12 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Thu, 5 Nov 2026 13:49:25 -0600
+Subject: [PATCH 02/56] Add a tab strip that switches the viewer between lists
+
+---
+ main.go      |  15 ++++-
+ tabs.go      | 180 +++++++++++++++++++++++++++++++++++++++++++++++++++
+ tabs_test.go |  25 +++++++
+ view.go      | 116 +++++++++++++++++++++++++++++----
+ 4 files changed, 320 insertions(+), 16 deletions(-)
+ create mode 100644 tabs.go
+ create mode 100644 tabs_test.go
+
+diff --git a/main.go b/main.go
+index 714d81c..2c74f04 100644
+--- a/main.go
++++ b/main.go
+@@ -22,8 +22,9 @@ Usage: rexpad [--list NAME] COMMAND [ARGS]
+ Showing the list
+   show [--below] [--ratio PCT] [--theme T]   open the viewer beside your pane (30% by default, no focus change); idempotent
+   hide                                       close the viewer pane
+-  view [--theme terminal|light|dark] [--scale N] [--zoom F] [--top]
+-                                             run the viewer in this terminal (/ finds, q quits)
++  view [--theme terminal|light|dark] [--scale N] [--zoom F] [--top] [--tabs L=LIST,...]
++                                             run the viewer in this terminal (/ finds, q quits);
++                                             --tabs adds a strip switching between lists
+   render -o FILE.png [--width PT] [--height PT] [--scale N] [--theme T]
+                                              write a PNG of the list
+ 
+@@ -168,10 +169,18 @@ func run(args []string) error {
+ 		scale := fs.Float64("scale", 0, "device pixels per point (0: from the cell size)")
+ 		top := fs.Bool("top", false, "stay at the top, and go back there when the list changes, instead of following the active item")
+ 		zoom := fs.Float64("zoom", defaultZoom(), "multiply the scale, shrinking or growing everything in proportion (default $REXPAD_ZOOM, else 0.92)")
++		tabSpec := fs.String("tabs", "", "LABEL=LIST pairs, comma separated, to switch between from a strip on top (1-9, [ and ], or a click)")
+ 		if err := fs.Parse(args); err != nil {
+ 			return err
+ 		}
+-		return runView(name, viewOptions{theme: *theme, scale: *scale, top: *top, zoom: *zoom})
++		var tabs []*tab
++		if *tabSpec != "" {
++			var err error
++			if tabs, err = parseTabs(*tabSpec); err != nil {
++				return err
++			}
++		}
++		return runView(name, viewOptions{theme: *theme, scale: *scale, top: *top, zoom: *zoom, tabs: tabs})
+ 
+ 	case "render":
+ 		fs := flag.NewFlagSet("render", flag.ContinueOnError)
+diff --git a/tabs.go b/tabs.go
+new file mode 100644
+index 0000000..ef87527
+--- /dev/null
++++ b/tabs.go
+@@ -0,0 +1,180 @@
++package main
++
++import (
++	"errors"
++	"fmt"
++	"image"
++	"image/draw"
++	"os"
++	"regexp"
++	"strconv"
++	"strings"
++)
++
++// tab is one list the viewer can switch to from the strip above it.
++type tab struct {
++	label, list string
++	badge       int
++	unread      bool
++	seen        map[string]bool
++	stamp       string
++}
++
++const (
++	tabBarPt   = 34.0
++	tabPadX    = 9.0
++	tabGap     = 2.0
++	badgeGap   = 4.0
++	underlineH = 2.0
++)
++
++// parseTabs reads "Board=firstmate,Outputs=firstmate.outputs" into tabs.
++func parseTabs(spec string) ([]*tab, error) {
++	var tabs []*tab
++	for _, part := range strings.Split(spec, ",") {
++		label, list, ok := strings.Cut(strings.TrimSpace(part), "=")
++		if !ok || strings.TrimSpace(label) == "" || strings.TrimSpace(list) == "" {
++			return nil, fmt.Errorf("--tabs wants LABEL=LIST pairs, got %q", part)
++		}
++		tabs = append(tabs, &tab{label: strings.TrimSpace(label), list: strings.TrimSpace(list)})
++	}
++	if len(tabs) == 0 {
++		return nil, errors.New("--tabs is empty")
++	}
++	return tabs, nil
++}
++
++var groupCountNumRE = regexp.MustCompile(`·\s*(\d+)\s*$`)
++
++// tabBadge sums the "· N" counts of l's open groups: not folded on arrival, and not all done.
++func tabBadge(l *List) int {
++	n := 0
++	for _, g := range l.Groups {
++		if g.Folded {
++			continue
++		}
++		open := 0
++		for _, it := range g.Items {
++			if it.Status != StatusDone {
++				open++
++			}
++		}
++		if open == 0 {
++			continue
++		}
++		if m := groupCountNumRE.FindStringSubmatch(g.Title); m != nil {
++			v, _ := strconv.Atoi(m[1])
++			n += v
++		} else {
++			n += open
++		}
++	}
++	return n
++}
++
++func itemKeys(l *List) map[string]bool {
++	keys := map[string]bool{}
++	for _, g := range l.Groups {
++		for _, it := range g.Items {
++			keys[keyText(it.Text)] = true
++		}
++	}
++	return keys
++}
++
++// refresh reloads t's list when its file changed, and reports whether its badge or dot did.
++// A tab not showing turns unread when an item arrives that it didn't have when it last showed.
++func (t *tab) refresh(showing bool) bool {
++	stamp := ""
++	if st, err := os.Stat(listPath(t.list)); err == nil {
++		stamp = fmt.Sprint(st.ModTime().UnixNano(), st.Size())
++	}
++	if stamp == t.stamp && !(showing && t.unread) {
++		return false
++	}
++	t.stamp = stamp
++	l, err := loadList(listPath(t.list))
++	if err != nil {
++		return false
++	}
++	badge, unread, keys := tabBadge(l), t.unread, itemKeys(l)
++	switch {
++	case showing || t.seen == nil:
++		t.seen, unread = keys, false
++	default:
++		for k := range keys {
++			if !t.seen[k] {
++				unread = true
++				break
++			}
++		}
++	}
++	changed := badge != t.badge || unread != t.unread
++	t.badge, t.unread = badge, unread
++	return changed
++}
++
++// tabBar draws the strip: each label with its count, the active one bold and underlined,
++// a dot on any with unseen items. It returns each tab's left and right edge in points.
++func (r *renderer) tabBar(tabs []*tab, active, widthPx, heightPx int) (*image.RGBA, [][2]float64) {
++	img := image.NewRGBA(image.Rect(0, 0, widthPx, heightPx))
++	if !r.clear {
++		draw.Draw(img, img.Bounds(), image.NewUniform(r.pal.bg), image.Point{}, draw.Src)
++	}
++	s := r.scale
++	width, height := float64(widthPx)/s, float64(heightPx)/s
++	labelFace, badgeFace := r.fonts.face(false, fontSize*s), r.fonts.face(false, metaFontSize*s)
++	boldFace := r.fonts.face(true, fontSize*s)
++	track := tracking * fontSize * s
++
++	type span struct{ x0, x1, label float64 }
++	spans := make([]span, len(tabs))
++	x := marginLeft
++	for i, t := range tabs {
++		face := labelFace
++		if i == active {
++			face = boldFace
++		}
++		lw := r.measure(face, t.label, track) / s
++		w := tabPadX + lw + tabPadX
++		if t.badge > 0 {
++			w += badgeGap + r.measure(badgeFace, strconv.Itoa(t.badge), track)/s
++		}
++		spans[i] = span{x, x + w, lw}
++		x += w + tabGap
++	}
++	shift := 0.0
++	if a := spans[active]; a.x1 > width-marginRight {
++		shift = a.x1 - (width - marginRight)
++	}
++	base := height - 11
++	edges := make([][2]float64, len(tabs))
++	yellow := r.pal.ansi[3]
++	if yellow.A == 0 {
++		yellow = r.pal.accent
++	}
++	for i, t := range tabs {
++		sp := spans[i]
++		x0, x1 := sp.x0-shift, sp.x1-shift
++		edges[i] = [2]float64{x0, x1}
++		if x1 < 0 || x0 > width {
++			continue
++		}
++		face, col := labelFace, r.pal.doneText
++		if i == active {
++			face, col = boldFace, r.pal.title
++		}
++		r.textFace(img, t.label, x0+tabPadX, base, face, col, 0)
++		if t.badge > 0 {
++			r.textFace(img, strconv.Itoa(t.badge), x0+tabPadX+sp.label+badgeGap, base, badgeFace, r.pal.doneText, 0)
++		}
++		if i == active {
++			r.fillRect(img, x0+2, height-1-underlineH, x1-2, height-1, r.pal.accent)
++		}
++		if t.unread && i != active {
++			r.fillCircle(img, x1-3.5, base-fontSize+2, 3, yellow)
++		}
++	}
++	r.fillRect(img, 0, height-1, width, height, r.pal.divider)
++	return img, edges
++}
+diff --git a/tabs_test.go b/tabs_test.go
+new file mode 100644
+index 0000000..8603ff7
+--- /dev/null
++++ b/tabs_test.go
+@@ -0,0 +1,25 @@
++package main
++
++import "testing"
++
++func TestParseTabs(t *testing.T) {
++	tabs, err := parseTabs("Board=firstmate, Outputs=firstmate.outputs")
++	if err != nil || len(tabs) != 2 || tabs[1].label != "Outputs" || tabs[1].list != "firstmate.outputs" {
++		t.Fatalf("parseTabs = %+v, %v", tabs, err)
++	}
++	if _, err := parseTabs("Board"); err == nil {
++		t.Fatal("a tab with no list should fail")
++	}
++}
++
++func TestTabBadge(t *testing.T) {
++	l := &List{Groups: []Group{
++		{Title: "Live · 2", Items: []Item{{Status: StatusPending}, {Status: StatusPending}}},
++		{Title: "Older · 9", Folded: true, Items: []Item{{Status: StatusPending}}},
++		{Title: "Merged today · 1", Items: []Item{{Status: StatusDone}}},
++		{Title: "Loose", Items: []Item{{Status: StatusPending}, {Status: StatusDone}}},
++	}}
++	if got := tabBadge(l); got != 3 {
++		t.Fatalf("tabBadge = %d, want 3: folded and all-done groups don't count", got)
++	}
++}
+diff --git a/view.go b/view.go
+index a99a0c9..7e0a688 100644
+--- a/view.go
++++ b/view.go
+@@ -25,6 +25,7 @@ type viewOptions struct {
+ 	scale float64 // device pixels per point; 0 picks from the cell size
+ 	zoom  float64 // multiplies the scale; 0 leaves it
+ 	top   bool    // stay at the top instead of following the active item
++	tabs  []*tab  // lists to switch between from a strip above the list; none hides it
+ }
+ 
+ type winSize struct{ rows, cols, xpix, ypix int }
+@@ -420,7 +421,24 @@ func runView(name string, opt viewOptions) error {
+ 		curKey   string // what curID shows, to skip redrawing it
+ 		menus    = make(chan menuReply, 4)
+ 		cell     [2]int // the last frame's cell size in pixels, for clicks
++
++		tabs     = opt.tabs
++		curTab   int
++		tabRows  int          // rows the strip takes at the top, 0 without tabs
++		tabStrip sheet        // the strip's image; valid while it's placed
++		tabKey   string       // what the strip last showed, to skip redraws
++		tabEdges [][2]float64 // each tab's left and right edge in points, for clicks
++		tabState []tabView
+ 	)
++	for i, t := range tabs {
++		if t.list == name {
++			curTab = i
++		}
++	}
++	if len(tabs) > 0 {
++		path = listPath(tabs[curTab].list)
++		tabState = make([]tabView, len(tabs))
++	}
+ 	// zoomed is the scale for a window of size ws, with --zoom applied.
+ 	zoomed := func(ws winSize) float64 {
+ 		if opt.zoom > 0 {
+@@ -536,7 +554,11 @@ func runView(name string, opt viewOptions) error {
+ 		if find.open && ws.rows > 1 {
+ 			barRows = max(1, min(ws.rows-1, int(math.Round(findBarPt*scale/float64(cellH)))))
+ 		}
+-		rows := ws.rows - barRows
++		tabRows = 0
++		if len(tabs) > 1 {
++			tabRows = max(1, min(ws.rows-barRows-1, int(math.Round(tabBarPt*scale/float64(cellH)))))
++		}
++		rows := ws.rows - barRows - tabRows
+ 		if rows != listRows {
+ 			changed, listRows = true, rows
+ 		}
+@@ -687,7 +709,7 @@ func runView(name string, opt viewOptions) error {
+ 			// Swap them in at once: place the new, drop what they replace.
+ 			fmt.Fprint(w, "\x1b[?2026h")
+ 			for i, st := range todo {
+-				kittyPlaceAt(w, st.row, ids[i], 0, widthPx, st.h, ws.cols, st.rows)
++				kittyPlaceAt(w, st.row+tabRows, ids[i], 0, widthPx, st.h, ws.cols, st.rows)
+ 				if old := strips.ids[st.k]; old != 0 {
+ 					kittyDelete(w, old)
+ 				}
+@@ -759,11 +781,11 @@ func runView(name string, opt viewOptions) error {
+ 				old = append(old, strips.stale...)
+ 				place := func() {
+ 					if fr > 0 {
+-						kittyPlaceAt(w, 1+fr, cur.id, sy+fadePx, widthPx, viewPx-2*fadePx, ws.cols, rows-2*fr)
+-						kittyPlaceAt(w, 1, next[0], 0, widthPx, fadePx, ws.cols, fr)
+-						kittyPlaceAt(w, rows-fr+1, next[1], 0, widthPx, fadePx, ws.cols, fr)
++						kittyPlaceAt(w, 1+fr+tabRows, cur.id, sy+fadePx, widthPx, viewPx-2*fadePx, ws.cols, rows-2*fr)
++						kittyPlaceAt(w, 1+tabRows, next[0], 0, widthPx, fadePx, ws.cols, fr)
++						kittyPlaceAt(w, rows-fr+1+tabRows, next[1], 0, widthPx, fadePx, ws.cols, fr)
+ 					} else {
+-						kittyPlace(w, cur.id, sy, widthPx, viewPx, ws.cols, rows)
++						kittyPlaceAt(w, 1+tabRows, cur.id, sy, widthPx, viewPx, ws.cols, rows)
+ 					}
+ 					// Then drop what that replaced, so nothing flashes.
+ 					for _, id := range old {
+@@ -773,7 +795,7 @@ func runView(name string, opt viewOptions) error {
+ 					}
+ 				}
+ 				if fr == 0 && replaced == 0 && !leftovers && bands == [2]int{} {
+-					guarded(true, place) // only the crop moved
++					guarded(tabRows == 0, place) // only the crop moved
+ 				} else {
+ 					fmt.Fprint(w, "\x1b[?2026h") // the parts change together
+ 					place()
+@@ -845,7 +867,7 @@ func runView(name string, opt viewOptions) error {
+ 				if len(ids) > 0 || len(dotIDs) > 0 {
+ 					fmt.Fprint(w, "\x1b[?2026h")
+ 					for i, sp := range spots {
+-						kittyPlaceCell(w, sp.row, sp.col, ids[i], sp.w*cellW, sp.h*cellH, sp.w, sp.h, 1)
++						kittyPlaceCell(w, sp.row+tabRows, sp.col, ids[i], sp.w*cellW, sp.h*cellH, sp.w, sp.h, 1)
+ 					}
+ 					for _, id := range dotIDs {
+ 						kittyDelete(w, id)
+@@ -892,7 +914,7 @@ func runView(name string, opt viewOptions) error {
+ 					id = imgID
+ 					imgID++
+ 					kittyUpload(w, img, id)
+-					kittyPlaceCell(w, row, col, id, wc*cellW, hc*cellH, wc, hc, 2)
++					kittyPlaceCell(w, row+tabRows, col, id, wc*cellW, hc*cellH, wc, hc, 2)
+ 				}
+ 				if curID != 0 {
+ 					kittyDelete(w, curID)
+@@ -917,14 +939,14 @@ func runView(name string, opt viewOptions) error {
+ 		case barRows > 0 && (force || changed || !bar.valid || barKey != lastFind):
+ 			r := &renderer{fonts: fonts, scale: scale, pal: drawPal(), clear: clear}
+ 			barPx := cellH * barRows
+-			textRow := rows + max(1, barRows-1)                                   // a row up from the bottom when there's room
++			textRow := rows + max(1, barRows-1) + tabRows                         // a row up from the bottom when there's room
+ 			col0 := int(math.Ceil((marginLeft + textX) * scale / float64(cellW))) // 0-based
+-			cy := (float64((textRow-rows-1)*cellH) + float64(cellH)/2) / scale
++			cy := (float64((textRow-tabRows-rows-1)*cellH) + float64(cellH)/2) / scale
+ 			img, end := r.findBar(&find, widthPx, barPx, cy, float64(col0*cellW)/scale)
+ 			next := sheet{id: imgID, height: barPx, valid: true}
+ 			imgID++
+ 			if err := kittyUpload(w, img, next.id); err == nil {
+-				guarded(false, func() { kittyPlaceAt(w, rows+1, next.id, 0, widthPx, barPx, ws.cols, barRows) })
++				guarded(false, func() { kittyPlaceAt(w, rows+1+tabRows, next.id, 0, widthPx, barPx, ws.cols, barRows) })
+ 				if bar.valid {
+ 					kittyDelete(w, bar.id)
+ 				}
+@@ -967,6 +989,29 @@ func runView(name string, opt viewOptions) error {
+ 			fmt.Fprint(w, park, "\x1b[?2026l") // and park it where it was seen
+ 		}
+ 		lastFind = barKey
++
++		if tabRows > 0 {
++			for i, t := range tabs {
++				t.refresh(i == curTab)
++			}
++			key := fmt.Sprint(curTab, drawPal(), ws, tabRows)
++			for _, t := range tabs {
++				key += fmt.Sprint(t.badge, t.unread)
++			}
++			if force || changed || !tabStrip.valid || key != tabKey {
++				r := &renderer{fonts: fonts, scale: scale, pal: drawPal(), clear: clear}
++				img, edges := r.tabBar(tabs, curTab, widthPx, tabRows*cellH)
++				next := sheet{id: imgID, height: tabRows * cellH, valid: true}
++				imgID++
++				if err := kittyUpload(w, img, next.id); err == nil {
++					guarded(false, func() { kittyPlaceAt(w, 1, next.id, 0, widthPx, tabRows*cellH, ws.cols, tabRows) })
++					if tabStrip.valid {
++						kittyDelete(w, tabStrip.id)
++					}
++					tabStrip, tabKey, tabEdges = next, key, edges
++				}
++			}
++		}
+ 	}
+ 	draw := func(force bool) {
+ 		drawFrame(force)
+@@ -1344,6 +1389,28 @@ func runView(name string, opt viewOptions) error {
+ 		draw(true)
+ 	}
+ 
++	// switchTab shows tab i's list, keeping each tab's folds and open details for when it comes back.
++	switchTab := func(i int) {
++		if i == curTab || i < 0 || i >= len(tabs) {
++			return
++		}
++		tabState[curTab] = tabView{folded, expanded, shownGrp}
++		curTab = i
++		if st := tabState[i]; st.folded != nil {
++			folded, expanded, shownGrp = st.folded, st.expanded, st.shownGrp
++		} else {
++			folded, expanded, shownGrp = map[string]bool{}, map[string]bool{}, map[string]bool{}
++		}
++		path, lastStamp = listPath(tabs[i].list), ""
++		list, geo, geoTo, pop, tc.on = &List{}, nil, nil, nil, false
++		if find.open {
++			find = findState{}
++		}
++		follow, manual, target, shown, started = !opt.top, 0, 0, 0, false
++		geoGen++
++		draw(true)
++	}
++
+ 	// handleKey acts on a key press and reports whether it quits.
+ 	handleKey := func(k keyPress) bool {
+ 		if pop != nil {
+@@ -1401,6 +1468,12 @@ func runView(name string, opt viewOptions) error {
+ 			}
+ 		case k.is(keyEnter, 0):
+ 			activate()
++		case len(tabs) > 1 && k.mods == 0 && k.code >= '1' && k.code <= '9':
++			switchTab(int(k.code - '1'))
++		case len(tabs) > 1 && k.is(']', 0):
++			switchTab((curTab + 1) % len(tabs))
++		case len(tabs) > 1 && k.is('[', 0):
++			switchTab((curTab + len(tabs) - 1) % len(tabs))
+ 		case k.mods&^modShift == 0 && k.code > ' ' && k.code < 0x7f && hotkeyFor(k.code):
+ 			if ensureCursor(); tc.on && tc.line < len(lines) {
+ 				if run, ok := hotkeyRun(lines, tc.line, k.code); ok {
+@@ -1494,7 +1567,21 @@ func runView(name string, opt viewOptions) error {
+ 					draw(true)
+ 				}
+ 			case ev.click != [2]int{}:
+-				if cell[0] == 0 || ev.click[1] > listRows {
++				if cell[0] == 0 {
++					break
++				}
++				if ev.click[1] <= tabRows {
++					x := (float64(ev.click[0]-1) + 0.5) * float64(cell[0]) / scale
++					for i, e := range tabEdges {
++						if x >= e[0]-tabGap/2 && x <= e[1]+tabGap/2 {
++							switchTab(i)
++							break
++						}
++					}
++					break
++				}
++				ev.click[1] -= tabRows
++				if ev.click[1] > listRows {
+ 					break // the find bar
+ 				}
+ 				x := (float64(ev.click[0]-1) + 0.5) * float64(cell[0]) / scale
+@@ -1570,6 +1657,9 @@ func runView(name string, opt viewOptions) error {
+ 	}
+ }
+ 
++// tabView is what a tab keeps while another shows.
++type tabView struct{ folded, expanded, shownGrp map[string]bool }
++
+ // foldArrivals folds each {folded} group that wasn't in the last list, and records which groups now show.
+ func foldArrivals(l *List, shown, folded map[string]bool) {
+ 	now := map[string]bool{}

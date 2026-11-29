@@ -1,0 +1,78 @@
+From 785fe761ddd24e5dc0d67d1d64114bcba46e2d63 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Thu, 5 Nov 2026 17:44:05 -0600
+Subject: [PATCH 03/56] Switch tabs with Tab and Shift-Tab
+
+---
+ keys.go      |  2 ++
+ main.go      |  2 +-
+ tabs_test.go | 16 ++++++++++++++++
+ view.go      |  4 ++--
+ 4 files changed, 21 insertions(+), 3 deletions(-)
+
+diff --git a/keys.go b/keys.go
+index 7214de8..7e94ad9 100644
+--- a/keys.go
++++ b/keys.go
+@@ -316,6 +316,8 @@ func (d *keyDecoder) csi(seq string, emit func(termEvent)) {
+ 		case 4, 8:
+ 			key(keyEnd)
+ 		}
++	case 'Z':
++		emit(termEvent{key: keyPress{code: keyTab, mods: mods | modShift}})
+ 	default:
+ 		if k, ok := arrowKey(final); ok {
+ 			key(k)
+diff --git a/main.go b/main.go
+index 2c74f04..e906593 100644
+--- a/main.go
++++ b/main.go
+@@ -169,7 +169,7 @@ func run(args []string) error {
+ 		scale := fs.Float64("scale", 0, "device pixels per point (0: from the cell size)")
+ 		top := fs.Bool("top", false, "stay at the top, and go back there when the list changes, instead of following the active item")
+ 		zoom := fs.Float64("zoom", defaultZoom(), "multiply the scale, shrinking or growing everything in proportion (default $REXPAD_ZOOM, else 0.92)")
+-		tabSpec := fs.String("tabs", "", "LABEL=LIST pairs, comma separated, to switch between from a strip on top (1-9, [ and ], or a click)")
++		tabSpec := fs.String("tabs", "", "LABEL=LIST pairs, comma separated, to switch between from a strip on top (1-9, Tab and Shift-Tab, [ and ], or a click)")
+ 		if err := fs.Parse(args); err != nil {
+ 			return err
+ 		}
+diff --git a/tabs_test.go b/tabs_test.go
+index 8603ff7..cb042a2 100644
+--- a/tabs_test.go
++++ b/tabs_test.go
+@@ -23,3 +23,19 @@ func TestTabBadge(t *testing.T) {
+ 		t.Fatalf("tabBadge = %d, want 3: folded and all-done groups don't count", got)
+ 	}
+ }
++
++func TestTabKeys(t *testing.T) {
++	for in, want := range map[string]keyPress{
++		"\t":        {code: keyTab},
++		"\x1b[Z":    {code: keyTab, mods: modShift},
++		"\x1b[9;2u": {code: keyTab, mods: modShift},
++	} {
++		var got []keyPress
++		var d keyDecoder
++		d.feed([]byte(in), func(e termEvent) { got = append(got, e.key) })
++		d.flush(func(e termEvent) { got = append(got, e.key) })
++		if len(got) != 1 || got[0] != want {
++			t.Errorf("%q decoded to %+v, want %+v", in, got, want)
++		}
++	}
++}
+diff --git a/view.go b/view.go
+index 7e0a688..80af01a 100644
+--- a/view.go
++++ b/view.go
+@@ -1470,9 +1470,9 @@ func runView(name string, opt viewOptions) error {
+ 			activate()
+ 		case len(tabs) > 1 && k.mods == 0 && k.code >= '1' && k.code <= '9':
+ 			switchTab(int(k.code - '1'))
+-		case len(tabs) > 1 && k.is(']', 0):
++		case len(tabs) > 1 && (k.is(']', 0) || k.is(keyTab, 0)):
+ 			switchTab((curTab + 1) % len(tabs))
+-		case len(tabs) > 1 && k.is('[', 0):
++		case len(tabs) > 1 && (k.is('[', 0) || k.is(keyTab, modShift)):
+ 			switchTab((curTab + len(tabs) - 1) % len(tabs))
+ 		case k.mods&^modShift == 0 && k.code > ' ' && k.code < 0x7f && hotkeyFor(k.code):
+ 			if ensureCursor(); tc.on && tc.line < len(lines) {

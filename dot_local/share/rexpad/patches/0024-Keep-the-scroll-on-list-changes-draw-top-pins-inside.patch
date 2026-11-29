@@ -1,0 +1,37 @@
+From 51cbdea8255b39de66a09b378224a3586457e333 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 11:38:16 -0600
+Subject: [PATCH 24/56] Keep the scroll on list changes, draw top pins inside
+ the tab strip, solid standup bar
+
+---
+ main.go | 2 +-
+ view.go | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/main.go b/main.go
+index 01bb28f..2ce7342 100644
+--- a/main.go
++++ b/main.go
+@@ -168,7 +168,7 @@ func run(args []string) error {
+ 		fs := flag.NewFlagSet("view", flag.ContinueOnError)
+ 		theme := fs.String("theme", "terminal", "terminal (follow the Rex theme), light, or dark")
+ 		scale := fs.Float64("scale", 0, "device pixels per point (0: from the cell size)")
+-		top := fs.Bool("top", false, "stay at the top, and go back there when the list changes, instead of following the active item")
++		top := fs.Bool("top", false, "start at the top and stay where scrolled when the list changes, instead of following the active item")
+ 		zoom := fs.Float64("zoom", defaultZoom(), "multiply the scale, shrinking or growing everything in proportion (default $REXPAD_ZOOM, else 0.92)")
+ 		tabSpec := fs.String("tabs", "", "LABEL=LIST pairs, comma separated, to switch between from a strip on top (1-9, Tab and Shift-Tab, [ and ], or a click)")
+ 		if err := fs.Parse(args); err != nil {
+diff --git a/view.go b/view.go
+index 7fef925..340cd91 100644
+--- a/view.go
++++ b/view.go
+@@ -553,7 +553,7 @@ func runView(name string, opt viewOptions) error {
+ 					follow = true
+ 				}
+ 				if opt.top {
+-					follow, manual = false, 0
++					follow = false // a redraw keeps where the viewer scrolled
+ 				}
+ 			} // A bad write keeps the last good list on screen.
+ 		}

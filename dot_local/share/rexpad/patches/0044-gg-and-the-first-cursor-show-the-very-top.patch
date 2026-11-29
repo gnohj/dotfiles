@@ -1,0 +1,33 @@
+From 3ae6436a0ad99d8b5be83d2f8590ed5a73d4e694 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 15:16:23 -0600
+Subject: [PATCH 44/56] gg and the first cursor show the very top
+
+---
+ view.go | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/view.go b/view.go
+index f03831a..7c08aaf 100644
+--- a/view.go
++++ b/view.go
+@@ -1517,6 +1517,7 @@ func runView(name string, opt viewOptions) error {
+ 				}
+ 			}
+ 			place(firstStop(0), 0, false)
++			scrollTo(0)
+ 		}
+ 	}
+ 	// ensureCursor puts a hidden or lost cursor on the first line in view, and reports whether it was already there.
+@@ -1808,10 +1809,10 @@ func runView(name string, opt viewOptions) error {
+ 		case k.is('g', 0) && !wasG:
+ 			pendingG = true
+ 		case k.is('g', 0) || k.is(keyHome, 0):
+-			scrollBy(scrollTop)
+ 			if ls := linesNow(); len(ls) > 0 {
+ 				place(firstStop(0), 0, false)
+ 			}
++			scrollTo(0) // like vim's gg: the very top shows, its first section header included
+ 		case k.is('G', 0) || k.is('g', modShift) || k.is(keyEnd, 0):
+ 			scrollBy(scrollBottom)
+ 			if ls := linesNow(); len(ls) > 0 {

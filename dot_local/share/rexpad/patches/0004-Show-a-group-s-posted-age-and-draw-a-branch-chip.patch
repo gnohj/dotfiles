@@ -1,0 +1,197 @@
+From 00b7a3375ca9de4de842591718031dbe4923341c Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Fri, 6 Nov 2026 09:27:04 -0600
+Subject: [PATCH 04/56] Show a group's posted age and draw a branch chip
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+A `{at:EPOCH}` token on a group title renders as "Nm ago" after the title and the viewer redraws it by the minute; the fm-todo board uses it for firstmate's last block. A single-glyph chip reading "⎇" is drawn as a branch icon, like the chat bubble.
+---
+ model.go     | 43 +++++++++++++++++++++++++++++++++++++++++--
+ render.go    |  5 +++++
+ spans.go     | 11 +++++++++++
+ todo_test.go | 17 +++++++++++++++++
+ view.go      |  4 ++++
+ 5 files changed, 78 insertions(+), 2 deletions(-)
+
+diff --git a/model.go b/model.go
+index f710262..2a498e5 100644
+--- a/model.go
++++ b/model.go
+@@ -9,6 +9,7 @@ import (
+ 	"regexp"
+ 	"strconv"
+ 	"strings"
++	"time"
+ )
+ 
+ type Status string
+@@ -42,8 +43,10 @@ type Group struct {
+ 	// Color names the ring's ANSI color ("yellow"); unset, it's the accent.
+ 	Color string `json:"color,omitempty"`
+ 	// Folded starts the group folded each time it appears, until the viewer opens it.
+-	Folded bool   `json:"folded,omitempty"`
+-	Items  []Item `json:"items"`
++	Folded bool `json:"folded,omitempty"`
++	// At is when the group's contents were posted (Unix seconds); the viewer shows its age.
++	At    int64  `json:"at,omitempty"`
++	Items []Item `json:"items"`
+ }
+ 
+ type List struct {
+@@ -230,12 +233,14 @@ var (
+ 	idRE      = regexp.MustCompile(`\s*\{#(\d+)\}$`)
+ 	colorRE   = regexp.MustCompile(`\s*\{([a-z]+)\}$`)
+ 	foldedRE  = regexp.MustCompile(`\s*\{folded\}$`)
++	atRE      = regexp.MustCompile(`\s*\{at:(\d+)\}$`)
+ )
+ 
+ // parseMarkdown reads a checklist:
+ //
+ //	# Group title {yellow}   (an optional ANSI color name for its ring)
+ //	# Group title {folded}   (starts folded when it appears; after any color)
++//	# Group title {at:1793973000}   (posted at that Unix time; before any color)
+ //	- [ ] pending item
+ //	- [~] active item        ([>] and [/] also mean active)
+ //	- [x] done item
+@@ -261,6 +266,10 @@ func parseMarkdown(src string) (*List, error) {
+ 					g.Title, g.Color = strings.TrimSpace(g.Title[:len(g.Title)-len(m[0])]), m[1]
+ 				}
+ 			}
++			if m := atRE.FindStringSubmatch(g.Title); m != nil {
++				g.At, _ = strconv.ParseInt(m[1], 10, 64)
++				g.Title = strings.TrimSpace(g.Title[:len(g.Title)-len(m[0])])
++			}
+ 			l.Groups = append(l.Groups, g)
+ 			cur, last = &l.Groups[len(l.Groups)-1], nil
+ 		case indented && last != nil:
+@@ -304,6 +313,33 @@ func parseMarkdown(src string) (*List, error) {
+ 	return l, nil
+ }
+ 
++// hasAges says whether any group carries a posted time, which the viewer redraws by the minute.
++func (l *List) hasAges() bool {
++	for _, g := range l.Groups {
++		if g.At > 0 {
++			return true
++		}
++	}
++	return false
++}
++
++// groupAge is how long ago g was posted, as "now", "5m ago", "2h ago" or "3d ago"; empty without a posted time.
++func groupAge(g *Group, now time.Time) string {
++	if g == nil || g.At <= 0 {
++		return ""
++	}
++	d := now.Sub(time.Unix(g.At, 0))
++	switch {
++	case d < time.Minute:
++		return "now"
++	case d < time.Hour:
++		return fmt.Sprintf("%dm ago", int(d.Minutes()))
++	case d < 24*time.Hour:
++		return fmt.Sprintf("%dh ago", int(d.Hours()))
++	}
++	return fmt.Sprintf("%dd ago", int(d.Hours()/24))
++}
++
+ // markdown prints the list in the format parseMarkdown reads, with each
+ // item's ID as a trailing {#n} so agents can refer to items.
+ func (l *List) markdown(withIDs bool) string {
+@@ -314,6 +350,9 @@ func (l *List) markdown(withIDs bool) string {
+ 		}
+ 		if g.Title != "" {
+ 			fmt.Fprintf(&b, "# %s", g.Title)
++			if g.At > 0 {
++				fmt.Fprintf(&b, " {at:%d}", g.At)
++			}
+ 			if g.Color != "" {
+ 				fmt.Fprintf(&b, " {%s}", g.Color)
+ 			}
+diff --git a/render.go b/render.go
+index 6661bcf..038ab09 100644
+--- a/render.go
++++ b/render.go
+@@ -7,6 +7,7 @@ import (
+ 	"image/draw"
+ 	"math"
+ 	"strings"
++	"time"
+ 	"unicode/utf8"
+ 
+ 	"golang.org/x/image/font"
+@@ -435,6 +436,10 @@ func (r *renderer) row(img *image.RGBA, i int, rw row, left, right, cy float64)
+ 		}
+ 		tx := edge + 0.25 + show*(left+titleX-edge-0.25)
+ 		end, _ := r.textMarked(img, rw.group.Title, tx, cy+baselineOffset, true, r.pal.title, right-tx, r.marks[i])
++		if age := groupAge(rw.group, time.Now()); age != "" {
++			w, _ := r.text(img, " · "+age, tx+end, cy+baselineOffset, false, r.pal.doneText, right-tx-end)
++			end += w
++		}
+ 		if rw.group.Title != "" {
+ 			r.chevron(img, tx+end+chevronGap+chevronSize/2, cy, !rw.folded, r.pal.doneText)
+ 		}
+diff --git a/spans.go b/spans.go
+index 13f8a59..a9854c0 100644
+--- a/spans.go
++++ b/spans.go
+@@ -217,6 +217,17 @@ func (r *renderer) pill(img *image.RGBA, sg seg, x, base float64, col color.RGBA
+ 		p.poly(roundRect(cx-h, cy-h*0.8, cx+h, cy+h*0.42, h*0.38))
+ 		p.poly([][2]float64{{cx - h*0.5, cy + h*0.3}, {cx - h*0.72, cy + h*0.95}, {cx - h*0.02, cy + h*0.3}})
+ 		p.fill(text)
++	case sg.text == "⎇":
++		h := chipHalfH * 0.5
++		cx := (x0 + x1) / 2
++		lx, rx, dot, bar := cx-h*0.45, cx+h*0.5, h*0.3, h*0.14
++		r.fillRect(img, lx-bar, cy-h*0.7, lx+bar, cy+h*0.7, text)
++		p := r.path(img)
++		p.poly([][2]float64{{lx - bar, cy + h*0.2}, {lx + bar, cy - h*0.1}, {rx + bar, cy - h*0.55}, {rx - bar, cy - h*0.25}})
++		p.fill(text)
++		r.fillCircle(img, lx, cy-h*0.8, dot, text)
++		r.fillCircle(img, lx, cy+h*0.8, dot, text)
++		r.fillCircle(img, rx, cy-h*0.55, dot, text)
+ 	case round(sg):
+ 		gw := r.measure(face, sg.text, tracking*fontSize*r.scale) / r.scale
+ 		r.textFace(img, sg.text, (x0+x1)/2-gw/2, cy+4, face, text, 0)
+diff --git a/todo_test.go b/todo_test.go
+index 1ebfa83..20f887f 100644
+--- a/todo_test.go
++++ b/todo_test.go
+@@ -1294,3 +1294,20 @@ func TestFoldedGroupFoldsOnArrival(t *testing.T) {
+ 		t.Fatal("a group that comes back should fold again")
+ 	}
+ }
++
++func TestParseMarkdownGroupAt(t *testing.T) {
++	l, err := parseMarkdown("# Needs your call · 5 {at:1793973000} {yellow} {folded}\n- [ ] a\n")
++	if err != nil {
++		t.Fatal(err)
++	}
++	g := l.Groups[0]
++	if g.Title != "Needs your call · 5" || g.At != 1793973000 || g.Color != "yellow" || !g.Folded {
++		t.Fatalf("got %+v", g)
++	}
++	if got := groupAge(&g, time.Unix(1793973000+300, 0)); got != "5m ago" {
++		t.Fatalf("age %q", got)
++	}
++	if !strings.Contains(l.markdown(false), "{at:1793973000} {yellow} {folded}") {
++		t.Fatalf("round trip lost the time: %q", l.markdown(false))
++	}
++}
+diff --git a/view.go b/view.go
+index 80af01a..dd7f402 100644
+--- a/view.go
++++ b/view.go
+@@ -488,6 +488,10 @@ func runView(name string, opt viewOptions) error {
+ 		if st, err := os.Stat(path); err == nil {
+ 			stamp = fmt.Sprint(st.ModTime().UnixNano(), st.Size())
+ 		}
++		if list != nil && list.hasAges() {
++			// A posted-age label ticks by the minute, so the sheet redraws then too.
++			stamp += fmt.Sprint(" ", time.Now().Unix()/60)
++		}
+ 		ws := getWinSize(int(out.Fd()))
+ 		resized := ws != lastSize
+ 		changed := stamp != lastStamp || resized

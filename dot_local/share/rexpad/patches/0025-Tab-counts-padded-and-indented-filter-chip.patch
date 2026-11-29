@@ -1,0 +1,138 @@
+From ccb6db901dbf4057c981a33d6d20df26e68d7a01 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 11:46:12 -0600
+Subject: [PATCH 25/56] Tab counts, padded and indented filter chip s, keep
+ scroll, top pins in the tab strip, solid footer
+
+---
+ lines.go |  2 +-
+ tabs.go  | 48 +++++++++++++++++++++++++++++++++++++++++++++---
+ view.go  |  4 ++--
+ 3 files changed, 48 insertions(+), 6 deletions(-)
+
+diff --git a/lines.go b/lines.go
+index d5f90db..2f3baf6 100644
+--- a/lines.go
++++ b/lines.go
+@@ -128,7 +128,7 @@ func (il itemLines) noteX(sl subLine) float64 {
+ // itemTextX is where an item's text starts from the content's left edge.
+ func itemTextX(it *Item) float64 {
+ 	if filterStrip(it.Text) {
+-		return 0
++		return tabPadX // in line with the tab labels above
+ 	}
+ 	if _, _, ok := leadOf(it.Text); ok {
+ 		return leadTextX
+diff --git a/tabs.go b/tabs.go
+index be1d0f5..0dcafad 100644
+--- a/tabs.go
++++ b/tabs.go
+@@ -13,15 +13,18 @@ import (
+ type tab struct {
+ 	label, list string
+ 	unread      bool
++	count       int // open entries in the tab's scrolling list, shown beside its label
+ 	seen        map[string]bool
+ 	stamp       string
+ }
+ 
+ const (
+ 	tabBarPad   = 22.0 // gap under the divider before the list
+-	tabBarTight = 2.0  // the gap when a pinned bar sits right under it
++	tabBarTight = 8.0  // the gap when a pinned bar sits right under it
++	stripBelow  = 6.0  // room under the top pinned groups, before the list
+ 	tabBarH     = 28.0
+ 	tabPadX     = 9.0
++	tabCountGap = 6.0 // between a tab's label and its count
+ 	tabGap      = 2.0
+ 	underlineH  = 2.0
+ )
+@@ -79,11 +82,43 @@ func (t *tab) refresh(showing bool) bool {
+ 			}
+ 		}
+ 	}
+-	changed := unread != t.unread
+-	t.unread = unread
++	count := openEntries(l)
++	changed := unread != t.unread || count != t.count
++	t.unread, t.count = unread, count
+ 	return changed
+ }
+ 
++// openEntries counts the open items outside pinned groups; an item holding entries as strong notes counts each of them.
++func openEntries(l *List) int {
++	n := 0
++	for _, g := range l.Groups {
++		if g.Pin != "" {
++			continue
++		}
++		for _, it := range g.Items {
++			if it.Status == StatusDone {
++				continue
++			}
++			strong := 0
++			for _, ln := range strings.Split(it.Note, "\n") {
++				if strings.HasPrefix(ln, "* ") {
++					strong++
++				}
++			}
++			n += max(1, strong)
++		}
++	}
++	return n
++}
++
++// tabCount is the count drawn after a tab's label, empty for none.
++func tabCount(t *tab) string {
++	if t.count == 0 {
++		return ""
++	}
++	return fmt.Sprint(t.count)
++}
++
+ // tabBar draws the strip: each label, the active one bold and underlined,
+ // a dot on any with unseen items. It returns each tab's left and right edge in points.
+ func (r *renderer) tabBar(tabs []*tab, active, widthPx, heightPx int, pad float64) (*image.RGBA, [][2]float64) {
+@@ -106,6 +141,9 @@ func (r *renderer) tabBar(tabs []*tab, active, widthPx, heightPx int, pad float6
+ 			face = boldFace
+ 		}
+ 		lw := r.measure(face, t.label, track) / s
++		if c := tabCount(t); c != "" {
++			lw += tabCountGap + r.measure(labelFace, c, track)/s
++		}
+ 		w := tabPadX + lw + tabPadX
+ 		spans[i] = span{x, x + w}
+ 		x += w + tabGap
+@@ -133,6 +171,10 @@ func (r *renderer) tabBar(tabs []*tab, active, widthPx, heightPx int, pad float6
+ 			face, col = boldFace, r.pal.title
+ 		}
+ 		r.textFace(img, t.label, x0+tabPadX, base, face, col, 0)
++		if c := tabCount(t); c != "" {
++			cx := x0 + tabPadX + r.measure(face, t.label, track)/s + tabCountGap
++			r.textFace(img, c, cx, base, labelFace, r.pal.doneText, 0)
++		}
+ 		if i == active {
+ 			r.fillRect(img, x0+2, bottom-1-underlineH, x1-2, bottom-1, r.pal.accent)
+ 		}
+diff --git a/view.go b/view.go
+index 340cd91..1ceb867 100644
+--- a/view.go
++++ b/view.go
+@@ -597,7 +597,7 @@ func runView(name string, opt viewOptions) error {
+ 				tabPt = tabBarH + tabBarPad
+ 				if hasTop {
+ 					tabPt, pinStrip = tabBarH+tabBarTight, true
+-					stripRows = rowsOf(tabPt + pinPt[0])
++					stripRows = rowsOf(tabPt + pinPt[0] + stripBelow)
+ 				} else {
+ 					stripRows = rowsOf(tabPt)
+ 				}
+@@ -1100,7 +1100,7 @@ func runView(name string, opt viewOptions) error {
+ 				key += fmt.Sprint(pinTop.markdown(false), activeFilter, len(expanded))
+ 			}
+ 			for _, t := range tabs {
+-				key += fmt.Sprint(t.unread)
++				key += fmt.Sprint(t.unread, t.count)
+ 			}
+ 			if force || changed || !tabStrip.valid || key != tabKey {
+ 				r := &renderer{fonts: fonts, scale: scale, pal: drawPal(), clear: clear, expanded: expanded}

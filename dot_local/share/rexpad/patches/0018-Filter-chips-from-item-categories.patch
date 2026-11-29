@@ -1,0 +1,216 @@
+From 33127995ff7f308ee9184e5be15499d3bec23a9b Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sat, 14 Nov 2026 16:28:20 -0600
+Subject: [PATCH 18/56] Filter chips from item categories
+
+---
+ filter.go | 87 +++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ lines.go  | 13 +++++++--
+ main.go   |  1 +
+ render.go |  4 +++
+ view.go   | 10 ++++++-
+ 5 files changed, 112 insertions(+), 3 deletions(-)
+ create mode 100644 filter.go
+
+diff --git a/filter.go b/filter.go
+new file mode 100644
+index 0000000..217e369
+--- /dev/null
++++ b/filter.go
+@@ -0,0 +1,87 @@
++package main
++
++import (
++	"fmt"
++	"regexp"
++	"strings"
++)
++
++// Items can carry a "{f:name}" category. A list with categories shows a strip of filter chips above it,
++// "All" first and then each category in the order it first appears, each counting its open items; a chip's link filters the view.
++
++const filterURL = "https://rexpad.invalid/filter/"
++
++var filterTokenRE = regexp.MustCompile(`\s*\{f:([a-z0-9-]+)\}`)
++
++// activeFilter is the category the viewer shows, "" for all.
++var activeFilter string
++
++func filterOf(text string) string {
++	if m := filterTokenRE.FindStringSubmatch(text); m != nil {
++		return m[1]
++	}
++	return ""
++}
++
++func stripFilter(text string) string { return filterTokenRE.ReplaceAllString(text, "") }
++
++// isFilterLink says url is a filter chip's, and which category it picks.
++func isFilterLink(url string) (string, bool) {
++	if strings.HasPrefix(url, filterURL) {
++		return strings.TrimPrefix(url, filterURL), true
++	}
++	return "", false
++}
++
++// filterStrip says an item is the strip of filter chips, drawn bare at the list's left edge.
++func filterStrip(text string) bool {
++	return strings.HasPrefix(text, "[{{") && strings.Contains(text, "]("+filterURL)
++}
++
++// filtered is l showing only category f, under its strip of filter chips; a list without categories comes back as is.
++func filtered(l *List, f string) *List {
++	var names []string
++	counts, total := map[string]int{}, 0
++	for _, g := range l.Groups {
++		for _, it := range g.Items {
++			if c := filterOf(it.Text); c != "" {
++				if _, seen := counts[c]; !seen {
++					names = append(names, c)
++					counts[c] = 0
++				}
++				if it.Status != StatusDone {
++					counts[c]++
++					total++
++				}
++			}
++		}
++	}
++	if len(names) == 0 {
++		return l
++	}
++	if _, ok := counts[f]; !ok {
++		f, activeFilter = "", ""
++	}
++	chip := func(label, name string, n int) string {
++		return fmt.Sprintf("[{{%s %d}}](%s%s)", label, n, filterURL, name)
++	}
++	parts := []string{chip("All", "", total)}
++	for _, n := range names {
++		parts = append(parts, chip(strings.ToUpper(n[:1])+n[1:], n, counts[n]))
++	}
++	out := &List{NextID: l.NextID, collapsed: l.collapsed, ticks: l.ticks}
++	out.Groups = append(out.Groups, Group{Items: []Item{{ID: -1, Text: strings.Join(parts, " "), Status: StatusPending}}})
++	for _, g := range l.Groups {
++		ng := g
++		ng.Items = nil
++		for _, it := range g.Items {
++			if c := filterOf(it.Text); f == "" || c == "" || c == f {
++				ng.Items = append(ng.Items, it)
++			}
++		}
++		if len(ng.Items) > 0 || len(g.Items) == 0 {
++			out.Groups = append(out.Groups, ng)
++		}
++	}
++	return out
++}
+diff --git a/lines.go b/lines.go
+index 8dda394..d5f90db 100644
+--- a/lines.go
++++ b/lines.go
+@@ -77,6 +77,7 @@ type subLine struct {
+ // itemLines is an item's wrapped text followed by its note lines.
+ type itemLines struct {
+ 	lead   *seg // a flat item's tag, drawn in the checkbox's place
++	bare   bool // the filter strip: no checkbox, flush with the list's left edge
+ 	main   [][]seg
+ 	right  []seg
+ 	subs   []subLine
+@@ -126,6 +127,9 @@ func (il itemLines) noteX(sl subLine) float64 {
+ 
+ // itemTextX is where an item's text starts from the content's left edge.
+ func itemTextX(it *Item) float64 {
++	if filterStrip(it.Text) {
++		return 0
++	}
+ 	if _, _, ok := leadOf(it.Text); ok {
+ 		return leadTextX
+ 	}
+@@ -292,7 +296,8 @@ func buildLinesWith(it *Item, expanded map[string]bool, wrap func(segs []seg, in
+ 		il.open = expanded[il.toggle]
+ 		reserve += chevronGap + chevronSize
+ 	}
+-	mainText, mainRight := splitRight(it.Text)
++	mainText, mainRight := splitRight(stripFilter(it.Text))
++	il.bare = filterStrip(it.Text)
+ 	if mainRight != "" {
+ 		il.right = parseSegs(mainRight)
+ 	}
+@@ -647,9 +652,13 @@ func (r *renderer) segs(img *image.RGBA, it *Item, segs []seg, x, base, right fl
+ 		}
+ 		if sg.chip == chipOutline || sg.chip == chipFill {
+ 			rad := chipHalfH
+-			if it != nil && it.lines.lead != nil {
++			if it != nil && (it.lines.lead != nil || it.lines.bare) {
+ 				rad = 4
+ 			}
++			if name, ok := isFilterLink(sg.url); ok && name == activeFilter {
++				sg.chip = chipFill
++				c = r.pal.text
++			}
+ 			w := r.pillRad(img, sg, x, base, c, rad)
+ 			if sg.url != "" && hit != nil {
+ 				hit(linkRect{x, base - baselineOffset - chipHalfH, x + w, base - baselineOffset + chipHalfH, sg.url, sg.title})
+diff --git a/main.go b/main.go
+index 709cfbe..01bb28f 100644
+--- a/main.go
++++ b/main.go
+@@ -201,6 +201,7 @@ func run(args []string) error {
+ 			return err
+ 		}
+ 		l.resolveAges(time.Now())
++		l = filtered(l, activeFilter)
+ 		fonts, err := loadFonts()
+ 		if err != nil {
+ 			return err
+diff --git a/render.go b/render.go
+index 04ff914..e5499ec 100644
+--- a/render.go
++++ b/render.go
+@@ -455,6 +455,10 @@ func (r *renderer) item(img *image.RGBA, it *Item, left, right, cy float64, mark
+ 		r.fillRoundRect(img, left-activeInset, cy-itemPitch/2+2, right+activeInset, cy+itemPitch/2-2+ex, 6, r.pal.activeBg)
+ 	}
+ 
++	if it.lines.bare {
++		r.itemText(img, it, it.lines, left, right, cy, r.pal.text, marks)
++		return
++	}
+ 	if it.lines.lead != nil {
+ 		r.leadTag(img, *it.lines.lead, left, cy)
+ 		bottom := cy + itemPitch/2 + ex
+diff --git a/view.go b/view.go
+index 4ccbacc..daeb685 100644
+--- a/view.go
++++ b/view.go
+@@ -512,6 +512,7 @@ func runView(name string, opt viewOptions) error {
+ 		if stamp != lastStamp {
+ 			if l, err := loadList(path); err == nil {
+ 				l.resolveAges(time.Now())
++				l = filtered(l, activeFilter)
+ 				foldArrivals(l, shownGrp, folded)
+ 				l.collapsed = folded
+ 				old, oldGeo := list, geo
+@@ -1248,6 +1249,13 @@ func runView(name string, opt viewOptions) error {
+ 	}
+ 	// openLink opens a plain link, or the confirm strip or dropdown its title asks for.
+ 	openLink := func(lr linkRect) {
++		if name, ok := isFilterLink(lr.url); ok {
++			activeFilter, lastStamp, tc.on = name, "", false
++			follow, manual, target, shown = !opt.top, 0, 0, 0
++			geoGen++
++			draw(true)
++			return
++		}
+ 		if _, rest := splitHotkey(lr.title); rest == "" {
+ 			openURL(lr.url)
+ 			return
+@@ -1425,7 +1433,7 @@ func runView(name string, opt viewOptions) error {
+ 		} else {
+ 			folded, expanded, shownGrp = map[string]bool{}, map[string]bool{}, map[string]bool{}
+ 		}
+-		path, lastStamp = listPath(tabs[i].list), ""
++		path, lastStamp, activeFilter = listPath(tabs[i].list), "", ""
+ 		list, geo, geoTo, pop, tc.on = &List{}, nil, nil, nil, false
+ 		if find.open {
+ 			find = findState{}

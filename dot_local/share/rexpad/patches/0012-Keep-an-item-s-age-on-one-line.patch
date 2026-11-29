@@ -1,0 +1,68 @@
+From 779a9cd78ff59d64057250a5580b8d2fa342e89e Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Fri, 6 Nov 2026 12:43:25 -0600
+Subject: [PATCH 12/56] Keep an item's age on one line
+
+---
+ lines.go     | 7 ++++++-
+ model.go     | 4 ++--
+ todo_test.go | 2 +-
+ 3 files changed, 9 insertions(+), 4 deletions(-)
+
+diff --git a/lines.go b/lines.go
+index c0dc93f..07355eb 100644
+--- a/lines.go
++++ b/lines.go
+@@ -318,7 +318,7 @@ func words(segs []seg) []word {
+ 			pending = false
+ 			continue
+ 		}
+-		for i, f := range strings.Fields(t) {
++		for i, f := range strings.FieldsFunc(t, breakable) {
+ 			sp := pending || i > 0 || strings.HasPrefix(t, " ")
+ 			w := sg
+ 			w.text = f
+@@ -808,3 +808,8 @@ var groupCountRE = regexp.MustCompile(`\s*·\s*\d+$`)
+ 
+ // groupKey names a group by its title without a trailing "· N" count, so a fold survives the count changing.
+ func groupKey(title string) string { return groupCountRE.ReplaceAllString(title, "") }
++
++// breakable is where a line may wrap: ASCII whitespace only, so a no-break space holds its words together.
++func breakable(r rune) bool {
++	return r == ' ' || r == '\n' || r == '\r' || r == '\v' || r == '\f'
++}
+diff --git a/model.go b/model.go
+index d8aa178..1ab2d6d 100644
+--- a/model.go
++++ b/model.go
+@@ -329,7 +329,7 @@ func (l *List) hasAges() bool {
+ 	return false
+ }
+ 
+-// resolveAges replaces each {ago:N} token in item text and notes with how long ago N was, for the viewer's copy only.
++// resolveAges replaces each {ago:N} token in item text and notes with how long ago N was (one unbreakable run), for the viewer's copy only.
+ func (l *List) resolveAges(now time.Time) {
+ 	sub := func(s string) string {
+ 		if !strings.Contains(s, "{ago:") {
+@@ -338,7 +338,7 @@ func (l *List) resolveAges(now time.Time) {
+ 		l.ticks = true
+ 		return agoRE.ReplaceAllStringFunc(s, func(m string) string {
+ 			at, _ := strconv.ParseInt(agoRE.FindStringSubmatch(m)[1], 10, 64)
+-			return ageText(at, now)
++			return strings.ReplaceAll(ageText(at, now), " ", "\u00a0")
+ 		})
+ 	}
+ 	for gi := range l.Groups {
+diff --git a/todo_test.go b/todo_test.go
+index 0b3d96f..740f55d 100644
+--- a/todo_test.go
++++ b/todo_test.go
+@@ -1322,7 +1322,7 @@ func TestResolveAgesTicksItemTokens(t *testing.T) {
+ 	}
+ 	l.resolveAges(time.Unix(1793973000+300, 0))
+ 	it := l.Groups[0].Items[0]
+-	if it.Text != "fix it · `5m ago`" || it.Note != "| asked {{1h ago:green.}}" {
++	if it.Text != "fix it · `5m\u00a0ago`" || it.Note != "| asked {{1h\u00a0ago:green.}}" {
+ 		t.Fatalf("got %q / %q", it.Text, it.Note)
+ 	}
+ 	if !l.hasAges() {

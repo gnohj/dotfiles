@@ -1,0 +1,107 @@
+From 4c9f2811e0d75c8ff6335d2f369ec9a671309ad6 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 16:32:45 -0600
+Subject: [PATCH 54/56] Sections as rounded cards
+
+---
+ cursor.go    |  4 ++--
+ render.go    | 36 ++++++++++++++++++++++++++++++++++--
+ todo_test.go |  2 +-
+ 3 files changed, 37 insertions(+), 5 deletions(-)
+
+diff --git a/cursor.go b/cursor.go
+index 19571b2..b15de19 100644
+--- a/cursor.go
++++ b/cursor.go
+@@ -259,7 +259,7 @@ const flatBand = 6.0
+ // cursorBand tints the cursorline's band from top to bottom, in content points.
+ func (r *renderer) cursorBand(img *image.RGBA, top, bot, width, offset float64) {
+ 	// The same solid surface as the pinned footer bar, drawn under the list so the item's text stays on top of it.
+-	x0, y0, x1, y1 := marginLeft-activeInset+1, top-offset, width-marginRight+activeInset-1, bot-offset
++	x0, y0, x1, y1 := boxEdge, top-offset, width-boxEdge, bot-offset
+ 	fill, edge := mix(r.pal.bg, r.pal.text, barSurface), mix(r.pal.bg, r.pal.text, barSurface+0.10)
+ 	if r.inside {
+ 		edge = mix(r.pal.bg, r.pal.accent, 0.75)
+@@ -275,7 +275,7 @@ func (r *renderer) cursorBand(img *image.RGBA, top, bot, width, offset float64)
+ 
+ // footerCard draws the bottom pinned bar's card: the footer tint, with the cursor band's radius and border, from top to bot.
+ func (r *renderer) footerCard(img *image.RGBA, top, bot, width float64) {
+-	x0, x1 := marginLeft-activeInset+1, width-marginRight+activeInset-1
++	x0, x1 := boxEdge, width-boxEdge
+ 	r.fillRoundRect(img, x0, top, x1, bot, bandRadius, footerFill(r.pal))
+ 	r.fillRing(img, roundRect(x0, top, x1, bot, bandRadius), roundRect(x0+1, top+1, x1-1, bot-1, bandRadius-1), mix(footerFill(r.pal), r.pal.text, 0.14))
+ }
+diff --git a/render.go b/render.go
+index be402ef..5ff1df9 100644
+--- a/render.go
++++ b/render.go
+@@ -26,8 +26,10 @@ const (
+ 
+ 	// No padding of its own: the margins are just enough that the active
+ 	// row's highlight (activeInset past the content) meets the pane's edges.
+-	marginLeft  = activeInset
+-	marginRight = activeInset
++	marginLeft  = activeInset + boxPad
++	marginRight = activeInset + boxPad
++	boxPad      = 4.0             // extra room between flat content and its card's border
++	boxEdge     = 1.0             // a band, section box or footer card's outer edge, from the image's side
+ 	marginTop   = itemPitch/2 - 2 // center line of the first row
+ 	marginBot   = 0.0
+ 
+@@ -424,6 +426,7 @@ func (r *renderer) Render(l *List, widthPx, heightPx int, offset float64) *image
+ 		fade := image.NewUniform(color.Alpha{uint8(math.Round(255 * open * open))})
+ 		draw.DrawMask(img, clip, layer, clip.Min, fade, image.Point{}, draw.Over)
+ 	}
++	r.sectionBoxes(img, rows, geo, left, right, offset)
+ 	if g := r.ring; g != nil && g.alpha > 0 {
+ 		r.outline(img, left, right, g.y-offset, g.extra, g.grow, g.alpha)
+ 	}
+@@ -483,6 +486,35 @@ func (r *renderer) ruleColor() color.RGBA {
+ 	return mix(r.pal.bg, r.pal.text, share)
+ }
+ 
++// sectionBoxes rings each open section of flat rows in one rounded box, so a section reads as a card; pinned parts draw their own.
++func (r *renderer) sectionBoxes(img *image.RGBA, rows []row, geo []rowGeo, left, right, offset float64) {
++	for i := 0; i < len(rows); {
++		g := rows[i].group
++		top, bot, settled := math.Inf(1), math.Inf(-1), true
++		j := i
++		for ; j < len(rows) && rows[j].group == g; j++ {
++			if rows[j].kind != rowItem {
++				continue
++			}
++			center, open := rows[j].center, 1.0
++			if geo != nil {
++				center, open = geo[j].center, geo[j].open
++			}
++			if open < 1 {
++				settled = false
++			}
++			top = math.Min(top, center-itemPitch/2)
++			bot = math.Max(bot, center+itemPitch/2+rows[j].extra)
++		}
++		if g != nil && g.Pin == "" && flatGroup(g) && settled && !math.IsInf(top, 0) {
++			x0, x1 := boxEdge, right+marginRight-boxEdge
++			y0, y1 := top-offset-flatBand, bot-offset
++			r.fillRing(img, roundRect(x0, y0, x1, y1, bandRadius), roundRect(x0+1, y0+1, x1-1, y1-1, bandRadius-1), r.ruleColor())
++		}
++		i = j
++	}
++}
++
+ // flatGroup says a group's rows are flat ones, each ruled underneath.
+ func flatGroup(g *Group) bool {
+ 	for i := range g.Items {
+diff --git a/todo_test.go b/todo_test.go
+index 80843c0..c20d493 100644
+--- a/todo_test.go
++++ b/todo_test.go
+@@ -1009,7 +1009,7 @@ func TestRingHidesUntilProgressStarts(t *testing.T) {
+ 	r := &renderer{fonts: fonts, scale: 2, pal: lightPalette}
+ 	rows, _ := layout(l)
+ 	ringAt := func(img *image.RGBA) color.RGBA {
+-		return img.RGBAAt(14, int(rows[0].center*2)) // on the ring, left of center
++		return img.RGBAAt(14+int(boxPad*2), int(rows[0].center*2)) // on the ring, left of center
+ 	}
+ 	// leftInk is the leftmost dark pixel on the header row: where the title starts.
+ 	leftInk := func(img *image.RGBA) int {

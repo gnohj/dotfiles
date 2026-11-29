@@ -1,0 +1,48 @@
+From cddf23407675f867cf3cd33bbf66270ebedae102 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Fri, 6 Nov 2026 09:50:52 -0600
+Subject: [PATCH 06/56] Pad the tab strip above the list
+
+---
+ tabs.go | 10 ++++++----
+ 1 file changed, 6 insertions(+), 4 deletions(-)
+
+diff --git a/tabs.go b/tabs.go
+index 3005832..32a5d0f 100644
+--- a/tabs.go
++++ b/tabs.go
+@@ -18,7 +18,8 @@ type tab struct {
+ }
+ 
+ const (
+-	tabBarPt   = 34.0
++	tabBarPad  = 10.0 // gap under the divider before the list
++	tabBarPt   = 34.0 + tabBarPad
+ 	tabPadX    = 9.0
+ 	tabGap     = 2.0
+ 	underlineH = 2.0
+@@ -112,7 +113,8 @@ func (r *renderer) tabBar(tabs []*tab, active, widthPx, heightPx int) (*image.RG
+ 	if a := spans[active]; a.x1 > width-marginRight {
+ 		shift = a.x1 - (width - marginRight)
+ 	}
+-	base := height - 11
++	bottom := height - tabBarPad
++	base := bottom - 11
+ 	edges := make([][2]float64, len(tabs))
+ 	yellow := r.pal.ansi[3]
+ 	if yellow.A == 0 {
+@@ -131,12 +133,12 @@ func (r *renderer) tabBar(tabs []*tab, active, widthPx, heightPx int) (*image.RG
+ 		}
+ 		r.textFace(img, t.label, x0+tabPadX, base, face, col, 0)
+ 		if i == active {
+-			r.fillRect(img, x0+2, height-1-underlineH, x1-2, height-1, r.pal.accent)
++			r.fillRect(img, x0+2, bottom-1-underlineH, x1-2, bottom-1, r.pal.accent)
+ 		}
+ 		if t.unread && i != active {
+ 			r.fillCircle(img, x1-3.5, base-fontSize+2, 3, yellow)
+ 		}
+ 	}
+-	r.fillRect(img, 0, height-1, width, height, r.pal.divider)
++	r.fillRect(img, 0, bottom-1, width, bottom, r.pal.divider)
+ 	return img, edges
+ }

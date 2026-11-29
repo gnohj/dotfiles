@@ -1,0 +1,102 @@
+From 295b61cadb0acd68b77427992be8f70306d4d3e6 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 15:12:12 -0600
+Subject: [PATCH 41/56] Find keeps the cursor; n/N land on matches; headers get
+ the band
+
+---
+ view.go | 35 ++++++++++++++++++++++++++++++++---
+ 1 file changed, 32 insertions(+), 3 deletions(-)
+
+diff --git a/view.go b/view.go
+index f8799d8..f29bd55 100644
+--- a/view.go
++++ b/view.go
+@@ -956,8 +956,8 @@ func runView(name string, opt viewOptions) error {
+ 						c := cs[tc.col]
+ 						// A flat item lights up whole, so the band spans every line of the cursor's item.
+ 						top, bot := tl.base-baselineOffset-lineH/2-2, tl.base-baselineOffset+lineH/2+2
+-						flat := tl.flat
+-						if flat {
++						flat := tl.flat || strings.HasPrefix(tl.toggle, groupToggle)
++						if tl.flat {
+ 							for _, l2 := range ls {
+ 								if l2.row == tl.row {
+ 									top, bot = math.Min(top, l2.base-baselineOffset-lineH/2-flatBand), math.Max(bot, l2.base-baselineOffset+lineH/2+flatBand)
+@@ -982,7 +982,7 @@ func runView(name string, opt viewOptions) error {
+ 								} else {
+ 									rr.cursorLine(img, tl, float64(wc*cellW)/scale, off)
+ 								}
+-								if !flat || inside {
++								if (!flat || inside) && !strings.HasPrefix(tl.toggle, groupToggle) {
+ 									rr.cursorBlock(img, tl, c, off)
+ 								}
+ 							}
+@@ -1151,7 +1151,9 @@ func runView(name string, opt viewOptions) error {
+ 	}
+ 	// wantCursor puts the cursor on the list's first line as soon as a freshly shown list has lines: at start, on a tab or filter switch.
+ 	wantCursor := true
++	wantRow := -1 // the layout row wantCursor should land on, else the first item
+ 	var placeFirst func()
++	var cursorToRow func(row int)
+ 	draw := func(force bool) {
+ 		drawFrame(force)
+ 		w.Flush()
+@@ -1279,6 +1281,11 @@ func runView(name string, opt viewOptions) error {
+ 		m, ok := find.current()
+ 		find = findState{}
+ 		refold()
++		// The cursor comes back on what was found, or on the first item.
++		tc.on, wantCursor, inside = false, true, false
++		if ok {
++			wantRow = m.row
++		}
+ 		draw(true) // the bar's rows go back to the list first
+ 		if ok {
+ 			scrollTo(math.Max(0, math.Min(geoTo[m.row].center-viewH/3, geoToH-viewH)))
+@@ -1302,6 +1309,9 @@ func runView(name string, opt viewOptions) error {
+ 		find.step(d)
+ 		draw(true)
+ 		reveal()
++		if m, ok := find.current(); ok && cursorToRow != nil {
++			cursorToRow(m.row)
++		}
+ 	}
+ 	// edited re-runs the find after the field's text changed.
+ 	edited := func() {
+@@ -1322,6 +1332,9 @@ func runView(name string, opt viewOptions) error {
+ 			}
+ 			find.input = false
+ 			draw(true)
++			if m, ok := find.current(); ok && cursorToRow != nil {
++				cursorToRow(m.row)
++			}
+ 			return
+ 		case k.is(keyUp, 0) || k.is('p', modCtrl):
+ 			findStep(-1)
+@@ -1480,9 +1493,25 @@ func runView(name string, opt viewOptions) error {
+ 		}
+ 		return i
+ 	}
++	cursorToRow = func(row int) {
++		for i, l := range linesNow() {
++			if l.row == row {
++				inside = false
++				place(firstStop(itemStart(i)), 0, false)
++				return
++			}
++		}
++	}
+ 	placeFirst = func() {
+ 		if ls := linesNow(); len(ls) > 0 {
+ 			wantCursor = false
++			if row := wantRow; row >= 0 {
++				wantRow = -1
++				cursorToRow(row)
++				if tc.on {
++					return
++				}
++			}
+ 			place(firstStop(0), 0, false)
+ 		}
+ 	}

@@ -1,0 +1,35 @@
+From edbd78d9282be468d6d2a399c67af5bcb845245f Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 14:28:24 -0600
+Subject: [PATCH 31/56] Tighter gaps under the tabs and between sections
+
+---
+ render.go | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/render.go b/render.go
+index 4dbdb04..128113f 100644
+--- a/render.go
++++ b/render.go
+@@ -45,6 +45,7 @@ const (
+ 	lineH         = 19.0 // between a wrapped item's lines
+ 	groupGap      = 57.0 // last item center to next header center
+ 	emptyGroupGap = 48.0 // header center to next header center when a group has no items
++	flatGroupCut  = 16.0 // flat items end on their own pad and divider, so the next header sits this much closer
+ 
+ 	boxSize   = 12.0
+ 	boxRadius = 3.0
+@@ -314,8 +315,12 @@ func layoutOpen(l *List, open []float64) (rows []row, height float64) {
+ 		// How far the next group starts: the same gaps as the plain layout
+ 		// at whole steps, blended in between.
+ 		some := math.Min(1, sum)
++		cut := 0.0
++		if n := len(g.Items); n > 0 && (g.Items[n-1].lines.lead != nil || g.Items[n-1].lines.bare) {
++			cut = flatGroupCut
++		}
+ 		if g.Title != "" {
+-			full := firstItemGap - itemPitch + groupGap
++			full := firstItemGap - itemPitch + groupGap - cut
+ 			y += head * (emptyGroupGap + some*(full-emptyGroupGap) + room)
+ 		} else {
+ 			y += some*(groupGap-itemPitch) + room

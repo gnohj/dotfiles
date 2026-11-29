@@ -1,0 +1,91 @@
+From 0f24092dc384db78eea491ace762b7ab6773e9ba Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 15:51:40 -0600
+Subject: [PATCH 52/56] Card note field opens ready, with its own placeholder
+
+---
+ field.go  |  3 +++
+ find.go   |  4 +++-
+ render.go |  4 +++-
+ view.go   | 10 ++++++++++
+ 4 files changed, 19 insertions(+), 2 deletions(-)
+
+diff --git a/field.go b/field.go
+index 95c76e8..aec1ce5 100644
+--- a/field.go
++++ b/field.go
+@@ -365,6 +365,9 @@ func (f *textField) layout(width int, input bool) (runs []fieldRun, caret int) {
+ 		f.scrollCol = 0
+ 		if input {
+ 			p := "Find"
++			if cardMode {
++				p = "Write a note for firstmate, Enter sends it"
++			}
+ 			if width < len(p) {
+ 				p = p[:width]
+ 			}
+diff --git a/find.go b/find.go
+index 07df57d..68dadfd 100644
+--- a/find.go
++++ b/find.go
+@@ -419,7 +419,9 @@ func (r *renderer) findBar(f *findState, widthPx, heightPx int, cy, fieldX float
+ 	img := image.NewRGBA(image.Rect(0, 0, widthPx, heightPx))
+ 	s := r.scale
+ 	right := float64(widthPx)/s - marginRight
+-	r.magnifier(img, fieldX-(textX-iconCenterX), cy)
++	if !cardMode {
++		r.magnifier(img, fieldX-(textX-iconCenterX), cy)
++	}
+ 	end := right
+ 	if status := f.status(); status != "" {
+ 		face := r.fonts.face(false, fontSize*s)
+diff --git a/render.go b/render.go
+index 817b945..be402ef 100644
+--- a/render.go
++++ b/render.go
+@@ -384,7 +384,9 @@ func (r *renderer) Render(l *List, widthPx, heightPx int, offset float64) *image
+ 		contentH = r.geoH
+ 	}
+ 	if len(rows) == 0 {
+-		r.text(img, "No tasks yet", marginLeft+textX, marginTop+baselineOffset, false, r.pal.doneText, 0)
++		if !cardMode {
++			r.text(img, "No tasks yet", marginLeft+textX, marginTop+baselineOffset, false, r.pal.doneText, 0)
++		}
+ 		return img
+ 	}
+ 	viewH := float64(heightPx) / s
+diff --git a/view.go b/view.go
+index 9a8e268..f777835 100644
+--- a/view.go
++++ b/view.go
+@@ -1171,6 +1171,9 @@ func runView(name string, opt viewOptions) error {
+ 	wantCursor := true
+ 	wantRow := -1 // the layout row wantCursor should land on, else the first item
+ 	var placeFirst func()
++	// A card with nothing to choose opens straight into its note field.
++	noteFirst := opt.card
++	var openNote func()
+ 	var cursorToRow func(row int)
+ 	draw := func(force bool) {
+ 		drawFrame(force)
+@@ -1178,6 +1181,12 @@ func runView(name string, opt viewOptions) error {
+ 		if wantCursor && placeFirst != nil && !tc.on && pop == nil && !find.open {
+ 			placeFirst()
+ 		}
++		if noteFirst && openNote != nil && lastStamp != "" {
++			noteFirst = false
++			if len(linesNow()) == 0 {
++				openNote()
++			}
++		}
+ 	}
+ 
+ 	// step advances the glide and the fold by one frame and redraws.
+@@ -1404,6 +1413,7 @@ func runView(name string, opt viewOptions) error {
+ 		draw(true)
+ 	}
+ 
++	openNote = startFind
+ 	toggleDetail := func(key string) {
+ 		if g, ok := strings.CutPrefix(key, groupToggle); ok {
+ 			folded[g] = !folded[g]

@@ -1,0 +1,123 @@
+From be90b7363db372262b8f82f271cca8a3efada280 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Fri, 6 Nov 2026 12:42:15 -0600
+Subject: [PATCH 10/56] Resolve {ago:EPOCH} tokens in item text and notes
+
+The viewer swaps each token for "Nm ago" on its own copy and redraws by the minute, so the fm-todo board can age every item, not just a group heading.
+---
+ model.go     | 35 +++++++++++++++++++++++++++++++++--
+ todo_test.go | 18 ++++++++++++++++++
+ view.go      |  1 +
+ 3 files changed, 52 insertions(+), 2 deletions(-)
+
+diff --git a/model.go b/model.go
+index 2a498e5..d8aa178 100644
+--- a/model.go
++++ b/model.go
+@@ -56,6 +56,8 @@ type List struct {
+ 	wrapKey string // the width and scale its items are wrapped for
+ 	// collapsed holds the groups the viewer has folded, by groupKey.
+ 	collapsed map[string]bool
++	// ticks says the items carried {ago:N} tokens, which the viewer re-resolves by the minute.
++	ticks bool
+ }
+ 
+ func (g *Group) progress() float64 {
+@@ -234,6 +236,7 @@ var (
+ 	colorRE   = regexp.MustCompile(`\s*\{([a-z]+)\}$`)
+ 	foldedRE  = regexp.MustCompile(`\s*\{folded\}$`)
+ 	atRE      = regexp.MustCompile(`\s*\{at:(\d+)\}$`)
++	agoRE     = regexp.MustCompile(`\{ago:(\d+)\}`)
+ )
+ 
+ // parseMarkdown reads a checklist:
+@@ -313,8 +316,11 @@ func parseMarkdown(src string) (*List, error) {
+ 	return l, nil
+ }
+ 
+-// hasAges says whether any group carries a posted time, which the viewer redraws by the minute.
++// hasAges says whether any group carries a posted time or any item an {ago:N} token, which the viewer redraws by the minute.
+ func (l *List) hasAges() bool {
++	if l.ticks {
++		return true
++	}
+ 	for _, g := range l.Groups {
+ 		if g.At > 0 {
+ 			return true
+@@ -323,12 +329,37 @@ func (l *List) hasAges() bool {
+ 	return false
+ }
+ 
++// resolveAges replaces each {ago:N} token in item text and notes with how long ago N was, for the viewer's copy only.
++func (l *List) resolveAges(now time.Time) {
++	sub := func(s string) string {
++		if !strings.Contains(s, "{ago:") {
++			return s
++		}
++		l.ticks = true
++		return agoRE.ReplaceAllStringFunc(s, func(m string) string {
++			at, _ := strconv.ParseInt(agoRE.FindStringSubmatch(m)[1], 10, 64)
++			return ageText(at, now)
++		})
++	}
++	for gi := range l.Groups {
++		for ii := range l.Groups[gi].Items {
++			it := &l.Groups[gi].Items[ii]
++			it.Text, it.Note = sub(it.Text), sub(it.Note)
++		}
++	}
++}
++
+ // groupAge is how long ago g was posted, as "now", "5m ago", "2h ago" or "3d ago"; empty without a posted time.
+ func groupAge(g *Group, now time.Time) string {
+ 	if g == nil || g.At <= 0 {
+ 		return ""
+ 	}
+-	d := now.Sub(time.Unix(g.At, 0))
++	return ageText(g.At, now)
++}
++
++// ageText is how long ago the Unix time at was, as "now", "5m ago", "2h ago" or "3d ago".
++func ageText(at int64, now time.Time) string {
++	d := now.Sub(time.Unix(at, 0))
+ 	switch {
+ 	case d < time.Minute:
+ 		return "now"
+diff --git a/todo_test.go b/todo_test.go
+index 20f887f..0b3d96f 100644
+--- a/todo_test.go
++++ b/todo_test.go
+@@ -1311,3 +1311,21 @@ func TestParseMarkdownGroupAt(t *testing.T) {
+ 		t.Fatalf("round trip lost the time: %q", l.markdown(false))
+ 	}
+ }
++
++func TestResolveAgesTicksItemTokens(t *testing.T) {
++	l, err := parseMarkdown("# Board\n- [ ] fix it · `{ago:1793973000}`\n  | asked {{{ago:1793969400}:green.}}\n")
++	if err != nil {
++		t.Fatal(err)
++	}
++	if l.hasAges() {
++		t.Fatal("no ages before resolving")
++	}
++	l.resolveAges(time.Unix(1793973000+300, 0))
++	it := l.Groups[0].Items[0]
++	if it.Text != "fix it · `5m ago`" || it.Note != "| asked {{1h ago:green.}}" {
++		t.Fatalf("got %q / %q", it.Text, it.Note)
++	}
++	if !l.hasAges() {
++		t.Fatal("resolved tokens must keep the minute redraw")
++	}
++}
+diff --git a/view.go b/view.go
+index 4c35a9a..293bbb6 100644
+--- a/view.go
++++ b/view.go
+@@ -511,6 +511,7 @@ func runView(name string, opt viewOptions) error {
+ 		list.collapsed = folded
+ 		if stamp != lastStamp {
+ 			if l, err := loadList(path); err == nil {
++				l.resolveAges(time.Now())
+ 				foldArrivals(l, shownGrp, folded)
+ 				l.collapsed = folded
+ 				old, oldGeo := list, geo

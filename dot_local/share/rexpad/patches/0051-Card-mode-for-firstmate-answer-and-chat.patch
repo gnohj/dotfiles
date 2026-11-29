@@ -1,0 +1,154 @@
+From 572346e700e7efbbf30b6bde22eb6b8749c07b57 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 15:49:18 -0600
+Subject: [PATCH 51/56] Card mode for firstmate answer and chat
+
+---
+ lines.go | 17 +++++++++++++++++
+ main.go  |  3 ++-
+ pane.go  |  2 +-
+ view.go  | 26 +++++++++++++++++++++++++-
+ 4 files changed, 45 insertions(+), 3 deletions(-)
+
+diff --git a/lines.go b/lines.go
+index 2f3baf6..f5628e9 100644
+--- a/lines.go
++++ b/lines.go
+@@ -868,7 +868,24 @@ func csiClick(seq string) (pos [2]int, alt, ok bool) {
+ }
+ 
+ // openURL runs $REXPAD_OPEN with the URL when set, else the platform opener.
++// In a card the opener runs to completion with the typed note, then the view quits.
++var (
++	cardMode bool
++	cardNote string
++	cardDone = make(chan struct{}, 1)
++)
++
+ func openURL(url string) {
++	if cardMode && os.Getenv("REXPAD_OPEN") != "" {
++		c := exec.Command(os.Getenv("REXPAD_OPEN"), url)
++		c.Env = append(os.Environ(), "REXPAD_NOTE="+cardNote)
++		_ = c.Run()
++		select {
++		case cardDone <- struct{}{}:
++		default:
++		}
++		return
++	}
+ 	cmd := "xdg-open"
+ 	if runtime.GOOS == "darwin" {
+ 		cmd = "open"
+diff --git a/main.go b/main.go
+index 2ce7342..fbb7684 100644
+--- a/main.go
++++ b/main.go
+@@ -170,6 +170,7 @@ func run(args []string) error {
+ 		scale := fs.Float64("scale", 0, "device pixels per point (0: from the cell size)")
+ 		top := fs.Bool("top", false, "start at the top and stay where scrolled when the list changes, instead of following the active item")
+ 		zoom := fs.Float64("zoom", defaultZoom(), "multiply the scale, shrinking or growing everything in proportion (default $REXPAD_ZOOM, else 0.92)")
++		card := fs.Bool("card", false, "a one-shot card: choosing a link runs it with the note typed after i (as $REXPAD_NOTE), then quits; Enter in the note sends it to $REXPAD_CARD_SEND")
+ 		tabSpec := fs.String("tabs", "", "LABEL=LIST pairs, comma separated, to switch between from a strip on top (1-9, Tab and Shift-Tab, [ and ], or a click)")
+ 		if err := fs.Parse(args); err != nil {
+ 			return err
+@@ -181,7 +182,7 @@ func run(args []string) error {
+ 				return err
+ 			}
+ 		}
+-		return runView(name, viewOptions{theme: *theme, scale: *scale, top: *top, zoom: *zoom, tabs: tabs})
++		return runView(name, viewOptions{theme: *theme, scale: *scale, top: *top, zoom: *zoom, tabs: tabs, card: *card})
+ 
+ 	case "render":
+ 		fs := flag.NewFlagSet("render", flag.ContinueOnError)
+diff --git a/pane.go b/pane.go
+index e973e85..e0ca1e5 100644
+--- a/pane.go
++++ b/pane.go
+@@ -33,7 +33,7 @@ func viewerOpen(name string) (string, bool) {
+ // The Rex server starts the viewer in its own environment, not the caller's,
+ // so the settings that change how the viewer draws or where it finds the
+ // list go on its command line.
+-var viewerSettings = []string{"REXPAD_FONT", "REXPAD_FONT_BOLD", "REXPAD_SCALE", "REXPAD_ZOOM", "REXPAD_FADE", "REXPAD_OPEN", "XDG_STATE_HOME"}
++var viewerSettings = []string{"REXPAD_FONT", "REXPAD_FONT_BOLD", "REXPAD_SCALE", "REXPAD_ZOOM", "REXPAD_FADE", "REXPAD_OPEN", "REXPAD_CARD_SEND", "XDG_STATE_HOME"}
+ 
+ func viewerCommand(self, name, theme string) []string {
+ 	view := []string{self, "view", "--list", name, "--theme", theme}
+diff --git a/view.go b/view.go
+index 968280e..9a8e268 100644
+--- a/view.go
++++ b/view.go
+@@ -27,6 +27,7 @@ type viewOptions struct {
+ 	zoom  float64 // multiplies the scale; 0 leaves it
+ 	top   bool    // stay at the top instead of following the active item
+ 	tabs  []*tab  // lists to switch between from a strip above the list; none hides it
++	card  bool    // a one-shot card: a chosen link is sent with any typed note, then the view quits
+ }
+ 
+ type winSize struct{ rows, cols, xpix, ypix int }
+@@ -329,6 +330,7 @@ func runView(name string, opt viewOptions) error {
+ 	winch := make(chan os.Signal, 1)
+ 	signal.Notify(winch, syscall.SIGWINCH)
+ 	quit := make(chan os.Signal, 1)
++	cardMode = opt.card
+ 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+ 
+ 	// The viewer renders the whole list as one tall "sheet" image, uploads it
+@@ -1331,6 +1333,12 @@ func runView(name string, opt viewOptions) error {
+ 	}
+ 	// edited re-runs the find after the field's text changed.
+ 	edited := func() {
++		if opt.card {
++			// A card's field is a note, not a search.
++			cardNote = find.edit.text
++			draw(true)
++			return
++		}
+ 		find.setQuery(list, find.edit.text)
+ 		queried()
+ 	}
+@@ -1338,6 +1346,16 @@ func runView(name string, opt viewOptions) error {
+ 	// what it can; the rest steer the find.
+ 	findKey := func(k keyPress) {
+ 		switch {
++		case opt.card && k.is(keyEscape, 0):
++			find.input = false // the note stays, ready to go with whatever is chosen
++			draw(true)
++			return
++		case opt.card && k.is(keyEnter, 0):
++			if send := os.Getenv("REXPAD_CARD_SEND"); strings.TrimSpace(find.edit.text) != "" && send != "" {
++				cardNote = find.edit.text
++				openURL(send)
++			}
++			return
+ 		case k.is(keyEscape, 0) || k.is('c', modCtrl) || k.is('g', modCtrl):
+ 			closeFind()
+ 			return
+@@ -1753,6 +1771,10 @@ func runView(name string, opt viewOptions) error {
+ 		switch {
+ 		case k.is('/', 0) || k.is('f', modCtrl) || k.is('f', modSuper):
+ 			startFind()
++		case opt.card && k.is('i', 0):
++			startFind()
++		case opt.card && (k.is(keyEscape, 0) || k.is('q', 0)) && !inside:
++			return true
+ 		case find.open && k.is('n', 0):
+ 			findStep(1)
+ 		case find.open && (k.is('N', 0) || k.is('n', modShift)):
+@@ -1800,7 +1822,7 @@ func runView(name string, opt viewOptions) error {
+ 			if !vertical(half) {
+ 				scrollBy(map[bool]scrollKind{true: pageUp, false: pageDown}[half < 0])
+ 			}
+-		case k.is(keyEnter, 0) && itemMode() && !strings.HasPrefix(lines[tc.line].toggle, groupToggle):
++		case k.is(keyEnter, 0) && itemMode() && !opt.card && !strings.HasPrefix(lines[tc.line].toggle, groupToggle):
+ 			inside = true
+ 			place(itemStart(tc.line), 0, false)
+ 		case k.is(keyEnter, 0):
+@@ -2026,6 +2048,8 @@ func runView(name string, opt viewOptions) error {
+ 			}
+ 		case <-quit:
+ 			return nil
++		case <-cardDone:
++			return nil
+ 		}
+ 	}
+ }

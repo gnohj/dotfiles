@@ -1,0 +1,224 @@
+From c63c8612d9e945b8d43f051c24b550e9a765f1dc Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 15:04:55 -0600
+Subject: [PATCH 40/56] Item mode and inside mode for flat lists
+
+---
+ cursor.go |  3 +++
+ render.go |  2 ++
+ view.go   | 70 ++++++++++++++++++++++++++++++++++++++++++-------------
+ 3 files changed, 59 insertions(+), 16 deletions(-)
+
+diff --git a/cursor.go b/cursor.go
+index d82bf5e..cd3f14e 100644
+--- a/cursor.go
++++ b/cursor.go
+@@ -258,6 +258,9 @@ func (r *renderer) cursorBand(img *image.RGBA, top, bot, width, offset float64)
+ 	// The same solid surface as the pinned footer bar, drawn under the list so the item's text stays on top of it.
+ 	x0, y0, x1, y1 := marginLeft-activeInset+1, top-offset, width-marginRight+activeInset-1, bot-offset
+ 	fill, edge := mix(r.pal.bg, r.pal.text, barSurface), mix(r.pal.bg, r.pal.text, barSurface+0.10)
++	if r.inside {
++		edge = mix(r.pal.bg, r.pal.accent, 0.75)
++	}
+ 	if !r.clear {
+ 		// Over an opaque sheet the band rides on top of the text, so it has to stay see-through.
+ 		fill, edge = premul(r.pal.text, 0.08), premul(r.pal.text, 0.18)
+diff --git a/render.go b/render.go
+index 8217445..817b945 100644
+--- a/render.go
++++ b/render.go
+@@ -184,6 +184,8 @@ type renderer struct {
+ 	clear bool
+ 	// fill, when opaque, paints the whole image first: a pinned bar's own solid surface over a clear pane.
+ 	fill color.RGBA
++	// inside marks the cursor band of an item the viewer stepped into: its border draws brighter.
++	inside bool
+ 	// expanded holds the detail keys the viewer has opened.
+ 	expanded map[string]bool
+ 	pop      *popover
+diff --git a/view.go b/view.go
+index b189131..f8799d8 100644
+--- a/view.go
++++ b/view.go
+@@ -414,6 +414,7 @@ func runView(name string, opt viewOptions) error {
+ 		shownGrp = map[string]bool{} // the last list's groups, so a {folded} group folds only on arrival
+ 		pop      *popover            // an open confirm strip or dropdown
+ 		tc       textCursor          // the key cursor, like a vim cursor over every visual line
++		inside   bool                // in a flat list, Enter steps inside the item: vim motions then stay within it until Esc
+ 		lines    []textLine
+ 		linesKey string
+ 		linesNow func() []textLine
+@@ -968,10 +969,10 @@ func runView(name string, opt viewOptions) error {
+ 							c0, c1 := 0, ws.cols
+ 							r0, r1 := int(math.Max(0, y0))/cellH, min(rows, int(math.Ceil(math.Min(y1, float64(viewPx))/float64(cellH))))
+ 							row, col, wc, hc = r0+1, c0+1, c1-c0, r1-r0
+-							key = fmt.Sprint(tc.line, tc.col, row, col, wc, hc, offsetPx, pal, scale, linesKey)
++							key = fmt.Sprint(tc.line, tc.col, row, col, wc, hc, offsetPx, pal, scale, linesKey, inside)
+ 							if key != curKey || force {
+ 								img = image.NewRGBA(image.Rect(0, 0, wc*cellW, hc*cellH))
+-								rr := &renderer{fonts: fonts, scale: scale, pal: drawPal(), clear: clear}
++								rr := &renderer{fonts: fonts, scale: scale, pal: drawPal(), clear: clear, inside: inside}
+ 								off := (float64(r0*cellH) + float64(offsetPx)) / scale
+ 								if flat && clear {
+ 									band = image.NewRGBA(img.Bounds())
+@@ -981,7 +982,9 @@ func runView(name string, opt viewOptions) error {
+ 								} else {
+ 									rr.cursorLine(img, tl, float64(wc*cellW)/scale, off)
+ 								}
+-								rr.cursorBlock(img, tl, c, off)
++								if !flat || inside {
++									rr.cursorBlock(img, tl, c, off)
++								}
+ 							}
+ 						}
+ 					}
+@@ -1391,7 +1394,7 @@ func runView(name string, opt viewOptions) error {
+ 	}
+ 	openLink = func(lr linkRect) {
+ 		if name, ok := isFilterLink(lr.url); ok {
+-			activeFilter, lastStamp, tc.on, wantCursor = name, "", false, true
++			activeFilter, lastStamp, tc.on, wantCursor, inside = name, "", false, true, false
+ 			follow, manual, target, shown = !opt.top, 0, 0, 0
+ 			geoGen++
+ 			draw(true)
+@@ -1448,6 +1451,15 @@ func runView(name string, opt viewOptions) error {
+ 		}
+ 		draw(false)
+ 	}
++	// itemMode is the default in a flat list: j and k step whole items and no character cursor shows.
++	itemMode := func() bool { return !inside && tc.on && tc.line < len(lines) && lines[tc.line].flat }
++	// itemStart is the first line of the item holding line i.
++	itemStart := func(i int) int {
++		for i > 0 && lines[i-1].row == lines[i].row {
++			i--
++		}
++		return i
++	}
+ 	// skippable is a line the cursor passes over: blank lines, and an open section's header, since only items take the cursor.
+ 	// A folded header stays a stop, so Enter can still open it.
+ 	skippable := func(i int) bool {
+@@ -1496,36 +1508,47 @@ func runView(name string, opt viewOptions) error {
+ 			step, n = -1, -n
+ 		}
+ 		moved := false
++		items, row := itemMode(), lines[j].row
+ 		for k := 0; k < n; k++ {
+ 			next := j + step
+-			for next >= 0 && next < len(lines) && skippable(next) {
++			for next >= 0 && next < len(lines) && (skippable(next) || (items && lines[next].row == lines[j].row)) {
+ 				next += step
+ 			}
+ 			if next < 0 || next >= len(lines) {
+ 				break
+ 			}
++			if inside && lines[next].row != row {
++				return true // inside an item, j and k stop at its edges
++			}
+ 			j, moved = next, true
+ 		}
+ 		if !moved {
+ 			return false
+ 		}
++		if items {
++			place(itemStart(j), 0, false)
++			return true
++		}
+ 		place(j, nearestCol(cellsOf(j), tc.want), true)
+ 		return true
+ 	}
+ 	horizontal := func(d int) {
++		if itemMode() {
++			return
++		}
+ 		if ensureCursor() {
+ 			place(tc.line, tc.col+d, false)
+ 		}
+ 	}
+ 	word := func(d int) {
+-		if !ensureCursor() {
++		if itemMode() || !ensureCursor() {
+ 			return
+ 		}
+ 		if j := wordStep(cellsOf(tc.line), tc.col, d); j >= 0 {
+ 			place(tc.line, j, false)
+ 			return
+ 		}
+-		for j := tc.line + d; j >= 0 && j < len(lines); j += d {
++		for j := tc.line + d; j >= 0 && j < len(lines) && (!inside || lines[j].row == lines[tc.line].row); j += d {
+ 			if cs := cellsOf(j); len(cs) > 0 {
+ 				col := 0
+ 				if d < 0 {
+@@ -1543,12 +1566,21 @@ func runView(name string, opt viewOptions) error {
+ 		if !tc.on || tc.line >= len(lines) {
+ 			return
+ 		}
+-		tl, cs := lines[tc.line], cellsOf(tc.line)
+-		if tc.col >= len(cs) {
+-			return
++		plain := func(u string) bool { return strings.HasPrefix(u, "http") && !strings.Contains(u, ".invalid/") }
++		url := ""
++		if itemMode() {
++			for j := itemStart(tc.line); j < len(lines) && lines[j].row == lines[tc.line].row && url == ""; j++ {
++				for _, run := range lines[j].runs {
++					if plain(run.url) {
++						url = run.url
++						break
++					}
++				}
++			}
++		} else if cs := cellsOf(tc.line); tc.col < len(cs) {
++			url = lines[tc.line].runs[cs[tc.col].run].url
+ 		}
+-		url := tl.runs[cs[tc.col].run].url
+-		if !strings.HasPrefix(url, "http") || strings.Contains(url, ".invalid/") {
++		if !plain(url) {
+ 			return
+ 		}
+ 		fmt.Fprintf(w, "\x1b]52;c;%s\x07", base64.StdEncoding.EncodeToString([]byte(url)))
+@@ -1628,7 +1660,7 @@ func runView(name string, opt viewOptions) error {
+ 		}
+ 		path, lastStamp, activeFilter = listPath(tabs[i].list), "", ""
+ 		list, geo, geoTo, pop = &List{}, nil, nil, nil
+-		tc, wantCursor = st.cursor, !st.visited || !st.cursor.on
++		tc, wantCursor, inside = st.cursor, !st.visited || !st.cursor.on, false
+ 		if find.open {
+ 			find = findState{}
+ 		}
+@@ -1677,11 +1709,11 @@ func runView(name string, opt viewOptions) error {
+ 		case k.is('b', 0):
+ 			word(-1)
+ 		case k.is('0', 0) || k.is('^', 0) || k.is('^', modShift):
+-			if ensureCursor() {
++			if !itemMode() && ensureCursor() {
+ 				place(tc.line, 0, false)
+ 			}
+ 		case k.is('$', 0) || k.is('$', modShift):
+-			if ensureCursor() {
++			if !itemMode() && ensureCursor() {
+ 				place(tc.line, len(cellsOf(tc.line))-1, false)
+ 			}
+ 		case k.is('d', 0) || k.is('u', 0) || k.is('d', modCtrl) || k.is('u', modCtrl):
+@@ -1692,8 +1724,14 @@ func runView(name string, opt viewOptions) error {
+ 			if !vertical(half) {
+ 				scrollBy(map[bool]scrollKind{true: pageUp, false: pageDown}[half < 0])
+ 			}
++		case k.is(keyEnter, 0) && itemMode() && !strings.HasPrefix(lines[tc.line].toggle, groupToggle):
++			inside = true
++			place(itemStart(tc.line), 0, false)
+ 		case k.is(keyEnter, 0):
+ 			activate()
++		case inside && k.is(keyEscape, 0):
++			inside = false
++			place(itemStart(tc.line), 0, false)
+ 		case k.is('y', 0):
+ 			copyLink()
+ 		case len(tabs) > 1 && k.mods == 0 && k.code >= '1' && k.code <= '9':
+@@ -1858,7 +1896,7 @@ func runView(name string, opt viewOptions) error {
+ 				}
+ 				if ls := linesNow(); len(ls) > 0 && geo == nil {
+ 					li := lineAt(ls, y)
+-					tc.line, tc.col, tc.want, tc.on = li, nearestCol(cellsOf(li), x), x, true
++					tc.line, tc.col, tc.want, tc.on, inside = li, nearestCol(cellsOf(li), x), x, true, false
+ 				}
+ 				if geo == nil {
+ 					rws, _ := layout(list)

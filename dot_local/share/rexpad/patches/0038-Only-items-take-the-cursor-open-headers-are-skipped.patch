@@ -1,0 +1,72 @@
+From 5d2b5ae5962529ba4033ac0cc8b9b707bbf7ef99 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 14:52:19 -0600
+Subject: [PATCH 38/56] Only items take the cursor; open headers are skipped
+
+---
+ view.go | 28 ++++++++++++++++++++++++----
+ 1 file changed, 24 insertions(+), 4 deletions(-)
+
+diff --git a/view.go b/view.go
+index 800168d..f58e447 100644
+--- a/view.go
++++ b/view.go
+@@ -1435,10 +1435,30 @@ func runView(name string, opt viewOptions) error {
+ 		}
+ 		draw(false)
+ 	}
++	// skippable is a line the cursor passes over: blank lines, and an open section's header, since only items take the cursor.
++	// A folded header stays a stop, so Enter can still open it.
++	skippable := func(i int) bool {
++		if len(lines[i].runs) == 0 {
++			return true
++		}
++		if !strings.HasPrefix(lines[i].toggle, groupToggle) {
++			return false
++		}
++		return i+1 < len(lines) && len(lines[i+1].runs) > 0 && !strings.HasPrefix(lines[i+1].toggle, groupToggle)
++	}
++	// firstStop is the first line at or after i the cursor may sit on, else i.
++	firstStop := func(i int) int {
++		for j := i; j < len(lines); j++ {
++			if !skippable(j) {
++				return j
++			}
++		}
++		return i
++	}
+ 	placeFirst = func() {
+ 		if ls := linesNow(); len(ls) > 0 {
+ 			wantCursor = false
+-			place(0, 0, false)
++			place(firstStop(0), 0, false)
+ 		}
+ 	}
+ 	// ensureCursor puts a hidden or lost cursor on the first line in view, and reports whether it was already there.
+@@ -1450,7 +1470,7 @@ func runView(name string, opt viewOptions) error {
+ 		if tc.on && tc.line < len(ls) {
+ 			return true
+ 		}
+-		place(lineAt(ls, shown+itemPitch/2), 0, false)
++		place(firstStop(lineAt(ls, shown+itemPitch/2)), 0, false)
+ 		return false
+ 	}
+ 	// vertical moves n lines (negative is up), keeping the wanted column; false at either end.
+@@ -1465,7 +1485,7 @@ func runView(name string, opt viewOptions) error {
+ 		moved := false
+ 		for k := 0; k < n; k++ {
+ 			next := j + step
+-			for next >= 0 && next < len(lines) && len(lines[next].runs) == 0 {
++			for next >= 0 && next < len(lines) && skippable(next) {
+ 				next += step
+ 			}
+ 			if next < 0 || next >= len(lines) {
+@@ -1699,7 +1719,7 @@ func runView(name string, opt viewOptions) error {
+ 		case k.is('g', 0) || k.is(keyHome, 0):
+ 			scrollBy(scrollTop)
+ 			if ls := linesNow(); len(ls) > 0 {
+-				place(0, 0, false)
++				place(firstStop(0), 0, false)
+ 			}
+ 		case k.is('G', 0) || k.is('g', modShift) || k.is(keyEnd, 0):
+ 			scrollBy(scrollBottom)

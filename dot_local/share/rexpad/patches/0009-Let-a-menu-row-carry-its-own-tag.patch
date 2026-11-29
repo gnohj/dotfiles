@@ -1,0 +1,74 @@
+From 123ce8a8cdbb144c2cda029da5ffe2695b063f44 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Fri, 6 Nov 2026 11:58:55 -0600
+Subject: [PATCH 09/56] Let a menu row carry its own tag
+
+---
+ popover.go    | 19 ++++++++++++++-----
+ spans_test.go |  2 +-
+ 2 files changed, 15 insertions(+), 6 deletions(-)
+
+diff --git a/popover.go b/popover.go
+index d54b1e7..ffeb9ca 100644
+--- a/popover.go
++++ b/popover.go
+@@ -21,6 +21,7 @@ const (
+ type popOption struct {
+ 	label, url string
+ 	current    bool
++	tag        string // shown at the row's right; "current" when empty on the current row
+ }
+ 
+ // popover is a confirm strip or a dropdown hanging under the link that opened it.
+@@ -95,7 +96,7 @@ func (p *popover) fill(opts []popOption, err string) {
+ 	}
+ }
+ 
+-// fetchMenu asks $REXPAD_OPEN --menu URL for "label<TAB>url[<TAB>*]" lines, * marking the current one.
++// fetchMenu asks $REXPAD_OPEN --menu URL for "label<TAB>url[<TAB>*[<TAB>tag]]" lines, * marking the current one.
+ func fetchMenu(url string) ([]popOption, string) {
+ 	cmd := os.Getenv("REXPAD_OPEN")
+ 	if cmd == "" {
+@@ -119,7 +120,11 @@ func fetchMenu(url string) ([]popOption, string) {
+ 		if len(f) < 2 || f[0] == "" {
+ 			continue
+ 		}
+-		opts = append(opts, popOption{label: f[0], url: f[1], current: len(f) > 2 && f[2] == "*"})
++		o := popOption{label: f[0], url: f[1], current: len(f) > 2 && f[2] == "*"}
++		if len(f) > 3 {
++			o.tag = f[3]
++		}
++		opts = append(opts, o)
+ 	}
+ 	if len(opts) == 0 {
+ 		return nil, "nothing to choose"
+@@ -255,9 +260,13 @@ func (r *renderer) drawPopover(img *image.RGBA, p *popover, left, right, offset
+ 				}
+ 				base := (rc.y0+rc.y1)/2 + 4.5 + dy
+ 				tail := 0.0
+-				if o.current {
+-					tail = r.measure(small, "current", tracking*fontSize*r.scale)/r.scale + 6
+-					r.textFace(img, "current", rc.x1-6-tail+6, base, small, r.pal.meta, 0)
++				tag := o.tag
++				if tag == "" && o.current {
++					tag = "current"
++				}
++				if tag != "" {
++					tail = r.measure(small, tag, tracking*fontSize*r.scale)/r.scale + 6
++					r.textFace(img, tag, rc.x1-6-tail+6, base, small, r.pal.meta, 0)
+ 				}
+ 				r.textFace(img, o.label, rc.x0+6, base, face, r.pal.text, 0)
+ 			}
+diff --git a/spans_test.go b/spans_test.go
+index 0873afd..c6cc525 100644
+--- a/spans_test.go
++++ b/spans_test.go
+@@ -85,7 +85,7 @@ func TestPopoverFromTitle(t *testing.T) {
+ 	if p.kind != popMenu || !p.loading || p.prompt != "Move IHRWEB-1 to" {
+ 		t.Fatalf("menu: %+v", p)
+ 	}
+-	p.fill([]popOption{{"To Do", "a", false}, {"TE Review", "b", true}, {"Ready to Merge", "c", false}}, "")
++	p.fill([]popOption{{label: "To Do", url: "a"}, {label: "TE Review", url: "b", current: true}, {label: "Ready to Merge", url: "c"}}, "")
+ 	if p.sel != 1 {
+ 		t.Fatalf("starts on current: %d", p.sel)
+ 	}

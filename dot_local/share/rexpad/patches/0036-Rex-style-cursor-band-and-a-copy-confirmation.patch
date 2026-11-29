@@ -1,0 +1,102 @@
+From 38660994f581758293a0aff3a37ae7e18f8ba5cc Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 14:48:00 -0600
+Subject: [PATCH 36/56] Rex-style cursor band and a copy confirmation
+
+---
+ cursor.go |  8 +++++++-
+ tabs.go   |  7 +++++++
+ view.go   | 19 +++++++++++++++++--
+ 3 files changed, 31 insertions(+), 3 deletions(-)
+
+diff --git a/cursor.go b/cursor.go
+index a9a9d57..cf0c898 100644
+--- a/cursor.go
++++ b/cursor.go
+@@ -261,9 +261,15 @@ func (r *renderer) cursorBand(img *image.RGBA, top, bot, width, offset float64)
+ 		share = 0.20
+ 	}
+ 	tint := mix(r.pal.text, r.pal.accent, 0.5)
+-	r.fillRoundRect(img, marginLeft-activeInset+1, top-offset, width-marginRight+activeInset-1, bot-offset, 4, premul(tint, share))
++	x0, y0, x1, y1 := marginLeft-activeInset+1, top-offset, width-marginRight+activeInset-1, bot-offset
++	r.fillRoundRect(img, x0, y0, x1, y1, bandRadius, premul(tint, share))
++	// A thin border a step brighter than the fill, like Rex's selected sidebar item.
++	r.fillRing(img, roundRect(x0, y0, x1, y1, bandRadius), roundRect(x0+1, y0+1, x1-1, y1-1, bandRadius-1), premul(r.pal.text, share+0.08))
+ }
+ 
++// bandRadius rounds the cursor band's corners like a selected sidebar row.
++const bandRadius = 8.0
++
+ // cursorColor is the terminal's own cursor color when it reports one, else the accent.
+ func (r *renderer) cursorColor() color.RGBA {
+ 	if r.pal.cursor.A != 0 {
+diff --git a/tabs.go b/tabs.go
+index 10d2a07..fc84a2a 100644
+--- a/tabs.go
++++ b/tabs.go
+@@ -181,6 +181,13 @@ func (r *renderer) tabBar(tabs []*tab, active, widthPx, heightPx int, pad float6
+ 			r.fillCircle(img, x1-3.5, base-fontSize+2, 3, yellow)
+ 		}
+ 	}
++	if stripNote != "" {
++		nw := r.measure(labelFace, stripNote, track) / s
++		r.textFace(img, stripNote, width-marginRight-tabPadX-nw, base, labelFace, r.pal.accent, 0)
++	}
+ 	r.fillRect(img, 0, bottom-1, width, bottom, r.pal.divider)
+ 	return img, edges
+ }
++
++// stripNote is a passing message drawn at the strip's right end, such as a copy confirmation.
++var stripNote string
+diff --git a/view.go b/view.go
+index 41960c8..800168d 100644
+--- a/view.go
++++ b/view.go
+@@ -421,7 +421,8 @@ func runView(name string, opt viewOptions) error {
+ 		curID    int    // the cursor's own small image over the list, 0 for none
+ 		curKey   string // what curID shows, to skip redrawing it
+ 		menus    = make(chan menuReply, 4)
+-		cell     [2]int // the last frame's cell size in pixels, for clicks
++		notes    = make(chan string, 4) // a strip note's text, then "" when it times out
++		cell     [2]int                 // the last frame's cell size in pixels, for clicks
+ 
+ 		tabs      = opt.tabs
+ 		curTab    int
+@@ -1100,7 +1101,7 @@ func runView(name string, opt viewOptions) error {
+ 			for i, t := range tabs {
+ 				t.refresh(i == curTab)
+ 			}
+-			key := fmt.Sprint(curTab, drawPal(), ws, stripRows, tabPt, pinStrip, pinOff, tabShift)
++			key := fmt.Sprint(curTab, drawPal(), ws, stripRows, tabPt, pinStrip, pinOff, tabShift, stripNote)
+ 			if pinStrip {
+ 				key += fmt.Sprint(pinTop.markdown(false), activeFilter, len(expanded))
+ 			}
+@@ -1518,7 +1519,16 @@ func runView(name string, opt viewOptions) error {
+ 			return
+ 		}
+ 		fmt.Fprintf(w, "\x1b]52;c;%s\x07", base64.StdEncoding.EncodeToString([]byte(url)))
++		fmt.Fprint(w, "\x1b]777;notify;Copied;"+strings.Map(func(r rune) rune {
++			if r < 0x20 || r == 0x7f || r == ';' || (r >= 0x80 && r < 0xa0) {
++				return ' '
++			}
++			return r
++		}, url)+"\x07")
+ 		w.Flush()
++		note := "Copied link"
++		notes <- note
++		time.AfterFunc(2*time.Second, func() { notes <- "" })
+ 	}
+ 	activate := func() {
+ 		if !ensureCursor() {
+@@ -1854,6 +1864,11 @@ func runView(name string, opt viewOptions) error {
+ 					return nil
+ 				}
+ 			}
++		case n := <-notes:
++			if n != "" || stripNote != "" {
++				stripNote = n
++				draw(false)
++			}
+ 		case m := <-menus:
+ 			if m.pop == pop {
+ 				pop.fill(m.opts, m.err)

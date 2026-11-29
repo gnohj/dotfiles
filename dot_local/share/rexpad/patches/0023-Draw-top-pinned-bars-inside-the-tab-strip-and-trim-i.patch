@@ -1,0 +1,165 @@
+From fbc0d235bbf6ba2f3c6b7d5b7b0316c0c689be1f Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 11:32:53 -0600
+Subject: [PATCH 23/56] Draw top pinned bars inside the tab strip and trim its
+ top room
+
+---
+ tabs.go |  2 +-
+ view.go | 79 +++++++++++++++++++++++++++++++++++++++++++--------------
+ 2 files changed, 61 insertions(+), 20 deletions(-)
+
+diff --git a/tabs.go b/tabs.go
+index f68d0a8..be1d0f5 100644
+--- a/tabs.go
++++ b/tabs.go
+@@ -20,7 +20,7 @@ type tab struct {
+ const (
+ 	tabBarPad   = 22.0 // gap under the divider before the list
+ 	tabBarTight = 2.0  // the gap when a pinned bar sits right under it
+-	tabBarH     = 34.0
++	tabBarH     = 28.0
+ 	tabPadX     = 9.0
+ 	tabGap      = 2.0
+ 	underlineH  = 2.0
+diff --git a/view.go b/view.go
+index 07e8c55..7fef925 100644
+--- a/view.go
++++ b/view.go
+@@ -6,6 +6,7 @@ import (
+ 	"fmt"
+ 	"image"
+ 	"image/color"
++	"image/draw"
+ 	"maps"
+ 	"math"
+ 	"os"
+@@ -434,6 +435,8 @@ func runView(name string, opt viewOptions) error {
+ 		tabStrip  sheet        // the strip's image; valid while it's placed
+ 		tabKey    string       // what the strip last showed, to skip redraws
+ 		tabEdges  [][2]float64 // each tab's left and right edge in points, for clicks
++		tabPt     float64      // points the tabs take at the top of the strip; top pinned groups follow in the same image
++		pinStrip  bool         // the top pinned groups are drawn into the strip, under the tabs
+ 		tabState  []tabView
+ 	)
+ 	for i, t := range tabs {
+@@ -566,31 +569,49 @@ func runView(name string, opt viewOptions) error {
+ 		if find.open && ws.rows > 1 {
+ 			barRows = max(1, min(ws.rows-1, int(math.Round(findBarPt*scale/float64(cellH)))))
+ 		}
+-		stripRows = 0
+-		tabPad := tabBarPad
+-		if len(pinTop.Groups) > 0 {
+-			tabPad = tabBarTight
+-		}
+-		if len(tabs) > 1 {
+-			stripRows = max(1, min(ws.rows-barRows-1, int(math.Ceil((tabBarH+tabPad)*scale/float64(cellH)))))
+-		}
+-		// Pinned groups take whole rows above and below the list, as long as the list keeps a few.
++		// Pinned groups take room above and below the list, as long as the list keeps a few.
+ 		// trim is room the part needn't show: the bottom bar's last pad and divider sit against the pane's edge.
+-		pinFor := func(pl *List, trim float64) int {
++		rowsOf := func(pt float64) int { return int(math.Ceil(pt * scale / float64(cellH))) }
++		pinFor := func(pl *List, trim float64) float64 {
+ 			if len(pl.Groups) == 0 {
+ 				return 0
+ 			}
+ 			r := &renderer{fonts: fonts, scale: scale, expanded: expanded}
+ 			r.wrapList(pl, float64(cellW*ws.cols)/scale-marginRight)
+ 			_, h := layout(pl)
+-			return int(math.Ceil((h - trim) * scale / float64(cellH)))
++			return h - trim
+ 		}
+-		pinRows = [2]int{pinFor(pinTop, 0), 0}
++		pinPt := [2]float64{pinFor(pinTop, 0), 0}
+ 		if !find.open {
+-			pinRows[1] = pinFor(pinBot, flatPad+1)
++			pinPt[1] = pinFor(pinBot, flatPad+1)
++		}
++		// With tabs, the top pinned groups share the strip's image, so only the whole strip rounds up to a row.
++		place := func(top, bot bool) {
++			stripRows, tabPt, pinStrip = 0, 0, false
++			pinRows = [2]int{0, 0}
++			if bot && pinPt[1] > 0 {
++				pinRows[1] = rowsOf(pinPt[1])
++			}
++			hasTop := top && pinPt[0] > 0
++			if len(tabs) > 1 {
++				tabPt = tabBarH + tabBarPad
++				if hasTop {
++					tabPt, pinStrip = tabBarH+tabBarTight, true
++					stripRows = rowsOf(tabPt + pinPt[0])
++				} else {
++					stripRows = rowsOf(tabPt)
++				}
++				stripRows = max(1, min(ws.rows-barRows-1, stripRows))
++			} else if hasTop {
++				pinRows[0] = rowsOf(pinPt[0])
++			}
++		}
++		place(true, true)
++		if ws.rows-barRows-stripRows-pinRows[0]-pinRows[1] < minListRows {
++			place(true, false)
+ 		}
+-		for i := 1; i >= 0 && ws.rows-barRows-stripRows-pinRows[0]-pinRows[1] < minListRows; i-- {
+-			pinRows[i] = 0
++		if ws.rows-barRows-stripRows-pinRows[0]-pinRows[1] < minListRows {
++			place(false, false)
+ 		}
+ 		tabRows = stripRows + pinRows[0]
+ 		rows := ws.rows - barRows - tabRows - pinRows[1]
+@@ -1074,13 +1095,26 @@ func runView(name string, opt viewOptions) error {
+ 			for i, t := range tabs {
+ 				t.refresh(i == curTab)
+ 			}
+-			key := fmt.Sprint(curTab, drawPal(), ws, stripRows, tabPad)
++			key := fmt.Sprint(curTab, drawPal(), ws, stripRows, tabPt, pinStrip)
++			if pinStrip {
++				key += fmt.Sprint(pinTop.markdown(false), activeFilter, len(expanded))
++			}
+ 			for _, t := range tabs {
+ 				key += fmt.Sprint(t.unread)
+ 			}
+ 			if force || changed || !tabStrip.valid || key != tabKey {
+-				r := &renderer{fonts: fonts, scale: scale, pal: drawPal(), clear: clear}
+-				img, edges := r.tabBar(tabs, curTab, widthPx, stripRows*cellH, tabPad)
++				r := &renderer{fonts: fonts, scale: scale, pal: drawPal(), clear: clear, expanded: expanded}
++				tabPx := min(stripRows*cellH, int(math.Round(tabPt*scale)))
++				bar, edges := r.tabBar(tabs, curTab, widthPx, tabPx, tabPt-tabBarH)
++				img := image.NewRGBA(image.Rect(0, 0, widthPx, stripRows*cellH))
++				if !clear {
++					draw.Draw(img, img.Bounds(), image.NewUniform(r.pal.bg), image.Point{}, draw.Src)
++				}
++				draw.Draw(img, bar.Bounds(), bar, image.Point{}, draw.Over)
++				if pinStrip && stripRows*cellH > tabPx {
++					pins := r.Render(pinTop, widthPx, stripRows*cellH-tabPx, 0)
++					draw.Draw(img, pins.Bounds().Add(image.Pt(0, tabPx)), pins, image.Point{}, draw.Over)
++				}
+ 				next := sheet{id: imgID, height: stripRows * cellH, valid: true}
+ 				imgID++
+ 				if err := kittyUpload(w, img, next.id); err == nil {
+@@ -1311,9 +1345,12 @@ func runView(name string, opt viewOptions) error {
+ 	// openLink opens a plain link, or the confirm strip or dropdown its title asks for.
+ 	var openLink func(lr linkRect)
+ 	// pinClick opens the link or detail under a click at cell (col, row) of a pinned part.
++	var pinClickAt func(pl *List, col int, y float64, alt bool)
+ 	pinClick := func(pl *List, col, row int, alt bool) {
++		pinClickAt(pl, col, (float64(row-1)+0.5)*float64(cell[1])/scale, alt)
++	}
++	pinClickAt = func(pl *List, col int, y float64, alt bool) {
+ 		x := (float64(col-1) + 0.5) * float64(cell[0]) / scale
+-		y := (float64(row-1) + 0.5) * float64(cell[1]) / scale
+ 		r := &renderer{fonts: fonts, scale: scale, pal: pal, expanded: expanded}
+ 		links, toggles := r.hits(pl, float64(cell[0]*lastSize.cols)/scale, nil)
+ 		if key := toggleAt(toggles, x, y, alt, [2]float64{float64(cell[0]) / scale / 2, float64(cell[1]) / scale / 2}); key != "" {
+@@ -1693,6 +1730,10 @@ func runView(name string, opt viewOptions) error {
+ 				if cell[0] == 0 {
+ 					break
+ 				}
++				if y := (float64(ev.click[1]-1) + 0.5) * float64(cell[1]) / scale; ev.click[1] <= stripRows && pinStrip && y >= tabPt {
++					pinClickAt(pinTop, ev.click[0], y-tabPt, ev.alt)
++					break
++				}
+ 				if ev.click[1] <= stripRows {
+ 					x := (float64(ev.click[0]-1) + 0.5) * float64(cell[0]) / scale
+ 					for i, e := range tabEdges {

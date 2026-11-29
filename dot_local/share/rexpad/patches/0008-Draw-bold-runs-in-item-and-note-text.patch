@@ -1,0 +1,131 @@
+From ae8773af64b9d8bda804c3bb0d02c7d89fc4f848 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Fri, 6 Nov 2026 09:54:09 -0600
+Subject: [PATCH 08/56] Draw **bold** runs in item and note text
+
+---
+ lines.go      | 31 +++++++++++++++++++++++++++----
+ lines_test.go | 22 ++++++++++++++++++++++
+ spans.go      |  2 +-
+ 3 files changed, 50 insertions(+), 5 deletions(-)
+
+diff --git a/lines.go b/lines.go
+index 43ea418..c0dc93f 100644
+--- a/lines.go
++++ b/lines.go
+@@ -53,6 +53,7 @@ func (p palette) groupColor(name string) color.RGBA {
+ type seg struct {
+ 	text, url string
+ 	meta      bool   // `backticked` text, drawn small and italic in the theme's cyan
++	bold      bool   // **text**, drawn in the bold face
+ 	mono      bool   // a meta line's text, small monospace in the done gray
+ 	title     string // a link's title: "menu[:prompt]" opens a dropdown, other text asks first
+ 	chip      chipKind
+@@ -128,7 +129,7 @@ func parseSegs(s string) []seg {
+ func metaSegs(s string) []seg {
+ 	parts := strings.Split(s, "`")
+ 	if len(parts)%2 == 0 {
+-		return chipSegs(s)
++		return boldSegs(s)
+ 	}
+ 	var segs []seg
+ 	for i, p := range parts {
+@@ -136,6 +137,28 @@ func metaSegs(s string) []seg {
+ 		case p == "":
+ 		case i%2 == 1:
+ 			segs = append(segs, seg{text: p, meta: true})
++		default:
++			segs = append(segs, boldSegs(p)...)
++		}
++	}
++	return segs
++}
++
++// boldSegs splits **bold** runs out of plain text; an unpaired ** stays literal.
++func boldSegs(s string) []seg {
++	parts := strings.Split(s, "**")
++	if len(parts)%2 == 0 {
++		return chipSegs(s)
++	}
++	var segs []seg
++	for i, p := range parts {
++		switch {
++		case p == "":
++		case i%2 == 1:
++			for _, sg := range chipSegs(p) {
++				sg.bold = sg.chip == chipNone || sg.chip == chipText
++				segs = append(segs, sg)
++			}
+ 		default:
+ 			segs = append(segs, chipSegs(p)...)
+ 		}
+@@ -390,7 +413,7 @@ func (r *renderer) breakLong(ws []word, maxW float64) []word {
+ 			cut := 0
+ 			for i, c := range w.text {
+ 				end := i + utf8.RuneLen(c)
+-				if cut > 0 && r.segWidth(seg{text: w.text[:end], meta: w.meta, mono: w.mono}) > maxW {
++				if cut > 0 && r.segWidth(seg{text: w.text[:end], meta: w.meta, bold: w.bold, mono: w.mono}) > maxW {
+ 					break
+ 				}
+ 				cut = end
+@@ -408,7 +431,7 @@ func (r *renderer) breakLong(ws []word, maxW float64) []word {
+ // sameStyle says two runs of text can merge into one segment.
+ func sameStyle(a, b seg) bool {
+ 	plain := func(c chipKind) bool { return c == chipNone || c == chipText }
+-	return plain(a.chip) && a.chip == b.chip && a.color == b.color && a.url == b.url && a.meta == b.meta && a.mono == b.mono && a.title == b.title
++	return plain(a.chip) && a.chip == b.chip && a.color == b.color && a.url == b.url && a.meta == b.meta && a.bold == b.bold && a.mono == b.mono && a.title == b.title
+ }
+ 
+ func segsText(segs []seg) string {
+@@ -566,7 +589,7 @@ func (r *renderer) segs(img *image.RGBA, it *Item, segs []seg, x, base, right fl
+ 			off += len(sg.text)
+ 			continue
+ 		}
+-		face := r.fonts.face(false, fontSize*r.scale)
++		face := r.fonts.face(sg.bold, fontSize*r.scale)
+ 		switch {
+ 		case sg.mono:
+ 			face = r.fonts.monoFace(monoFontSize * r.scale)
+diff --git a/lines_test.go b/lines_test.go
+index 59bcfa4..fbb8990 100644
+--- a/lines_test.go
++++ b/lines_test.go
+@@ -186,3 +186,25 @@ func TestLiftedBrightensForAFadedPane(t *testing.T) {
+ 		t.Fatalf("decoded %+v", got)
+ 	}
+ }
++
++func TestBoldSegs(t *testing.T) {
++	segs := parseSegs("**fm** · `sonnet` and **{{web:blue.}}** too")
++	if len(segs) < 2 || segs[0].text != "fm" || !segs[0].bold || segs[1].bold {
++		t.Fatalf("segs = %+v", segs)
++	}
++	var chip seg
++	for _, sg := range segs {
++		if sg.chip == chipText {
++			chip = sg
++		}
++	}
++	if chip.text != "web" || !chip.bold {
++		t.Fatalf("chip text should stay bold: %+v", chip)
++	}
++	if got := plainText("**fm** · x"); got != "fm · x" {
++		t.Fatalf("plainText = %q", got)
++	}
++	if got := plainText("a ** b"); got != "a ** b" {
++		t.Fatalf("unpaired ** = %q", got)
++	}
++}
+diff --git a/spans.go b/spans.go
+index a9854c0..c2dba72 100644
+--- a/spans.go
++++ b/spans.go
+@@ -172,7 +172,7 @@ func (r *renderer) segWidth(sg seg) float64 {
+ 	case faceMeta:
+ 		return r.measure(r.fonts.italicFace(metaFontSize*r.scale), sg.text, track) / r.scale
+ 	}
+-	return r.measure(r.fonts.face(false, fontSize*r.scale), sg.text, track) / r.scale
++	return r.measure(r.fonts.face(sg.bold, fontSize*r.scale), sg.text, track) / r.scale
+ }
+ 
+ func (r *renderer) segsWidth(segs []seg) float64 {

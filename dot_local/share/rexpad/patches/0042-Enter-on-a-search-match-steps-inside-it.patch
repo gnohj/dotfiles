@@ -1,0 +1,27 @@
+From d6000ba64e2100d2d7f9af52666a97ce334cbbab Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 15:13:37 -0600
+Subject: [PATCH 42/56] Enter on a search match steps inside it
+
+---
+ view.go | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/view.go b/view.go
+index f29bd55..2636294 100644
+--- a/view.go
++++ b/view.go
+@@ -1719,6 +1719,13 @@ func runView(name string, opt viewOptions) error {
+ 			findStep(-1)
+ 		case find.open && (k.is(keyEscape, 0) || k.is('c', modCtrl)):
+ 			closeFind()
++		case find.open && k.is(keyEnter, 0):
++			// Enter on a match ends the search there and steps inside that item, ready for vim motions.
++			closeFind()
++			if itemMode() {
++				inside = true
++				place(itemStart(tc.line), 0, false)
++			}
+ 		case k.is('q', 0) || k.is('c', modCtrl):
+ 			return true
+ 		case k.is('k', 0) || k.is(keyUp, 0):

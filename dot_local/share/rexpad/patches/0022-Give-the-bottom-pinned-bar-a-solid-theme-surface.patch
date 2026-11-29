@@ -1,0 +1,63 @@
+From 19105018b137df1ec80996c117be544f85f50764 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 11:28:30 -0600
+Subject: [PATCH 22/56] Give the bottom pinned bar a solid theme surface
+
+---
+ filter.go | 3 +++
+ render.go | 6 +++++-
+ view.go   | 3 +++
+ 3 files changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/filter.go b/filter.go
+index 6b273ca..d491036 100644
+--- a/filter.go
++++ b/filter.go
+@@ -42,6 +42,9 @@ func filterStrip(text string) bool {
+ // minListRows is how many rows the scrolling list keeps before pinned groups give up their room.
+ const minListRows = 4
+ 
++// barSurface is how far the bottom pinned bar's solid surface leans from the theme's background toward its text.
++const barSurface = 0.06
++
+ // pinnedHotkey finds the link a pinned group binds to key.
+ func pinnedHotkey(ls []textLine, key rune) (textRun, bool) {
+ 	for _, l := range ls {
+diff --git a/render.go b/render.go
+index b7383c0..4dbdb04 100644
+--- a/render.go
++++ b/render.go
+@@ -181,6 +181,8 @@ type renderer struct {
+ 	// through. Its palette should be seeThrough, and tints are see-through
+ 	// accent instead of mixed colors.
+ 	clear bool
++	// fill, when opaque, paints the whole image first: a pinned bar's own solid surface over a clear pane.
++	fill color.RGBA
+ 	// expanded holds the detail keys the viewer has opened.
+ 	expanded map[string]bool
+ 	pop      *popover
+@@ -356,7 +358,9 @@ func followOffset(l *List, viewH float64) (offset, maxOffset float64) {
+ // pixels, scrolled down by offset points (clamped to the content).
+ func (r *renderer) Render(l *List, widthPx, heightPx int, offset float64) *image.RGBA {
+ 	img := image.NewRGBA(image.Rect(0, 0, widthPx, heightPx))
+-	if !r.clear {
++	if r.fill.A > 0 {
++		draw.Draw(img, img.Bounds(), image.NewUniform(r.fill), image.Point{}, draw.Src)
++	} else if !r.clear {
+ 		draw.Draw(img, img.Bounds(), image.NewUniform(r.pal.bg), image.Point{}, draw.Src)
+ 	}
+ 
+diff --git a/view.go b/view.go
+index 503a6b1..07e8c55 100644
+--- a/view.go
++++ b/view.go
+@@ -1053,6 +1053,9 @@ func runView(name string, opt viewOptions) error {
+ 			key := fmt.Sprint(pl.markdown(false), drawPal(), ws, pinRows[i], row, activeFilter, len(expanded))
+ 			if force || changed || !pinSheet[i].valid || key != pinKey[i] {
+ 				r := &renderer{fonts: fonts, scale: scale, pal: drawPal(), clear: clear, expanded: expanded}
++				if i == 1 {
++					r.fill = mix(r.pal.bg, r.pal.text, barSurface)
++				}
+ 				img := r.Render(pl, widthPx, pinRows[i]*cellH, 0)
+ 				next := sheet{id: imgID, height: pinRows[i] * cellH, valid: true}
+ 				imgID++

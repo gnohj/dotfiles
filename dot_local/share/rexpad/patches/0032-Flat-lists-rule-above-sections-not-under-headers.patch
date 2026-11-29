@@ -1,0 +1,42 @@
+From 0738bd0069ae3494e0903cc32e6fdb41ef1acf8c Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 14:32:10 -0600
+Subject: [PATCH 32/56] Flat lists rule above sections, not under headers
+
+---
+ render.go | 15 ++++++++++++++-
+ 1 file changed, 14 insertions(+), 1 deletion(-)
+
+diff --git a/render.go b/render.go
+index 128113f..b87f622 100644
+--- a/render.go
++++ b/render.go
+@@ -455,7 +455,10 @@ func (r *renderer) row(img *image.RGBA, i int, rw row, left, right, cy float64)
+ 		if rw.group.Title != "" {
+ 			r.chevron(img, tx+end+chevronGap+chevronSize/2, cy, !rw.folded, r.pal.doneText)
+ 		}
+-		r.fillRect(img, left, cy+dividerOffset, right, cy+dividerOffset+1, r.pal.divider)
++		// In a flat list the previous section's last row draws the line above this header, so none goes under it.
++		if !flatGroup(rw.group) {
++			r.fillRect(img, left, cy+dividerOffset, right, cy+dividerOffset+1, r.pal.divider)
++		}
+ 	case rowItem:
+ 		if rw.rule {
+ 			r.fillRect(img, left, cy-itemPitch/2, right, cy-itemPitch/2+1, r.pal.divider)
+@@ -464,6 +467,16 @@ func (r *renderer) row(img *image.RGBA, i int, rw row, left, right, cy float64)
+ 	}
+ }
+ 
++// flatGroup says a group's rows are flat ones, each ruled underneath.
++func flatGroup(g *Group) bool {
++	for i := range g.Items {
++		if g.Items[i].lines.lead != nil {
++			return true
++		}
++	}
++	return false
++}
++
+ func (r *renderer) item(img *image.RGBA, it *Item, left, right, cy float64, marks []span, ring color.RGBA) {
+ 	ex := it.extra()
+ 	if it.Status == StatusActive {

@@ -1,0 +1,96 @@
+From 7cfd85fdb1a1c15416bc013492f5ecd58a250bb5 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 14:59:02 -0600
+Subject: [PATCH 39/56] Solid footer-coloured band under the active item
+
+---
+ cursor.go | 16 ++++++++--------
+ view.go   | 21 +++++++++++++++++----
+ 2 files changed, 25 insertions(+), 12 deletions(-)
+
+diff --git a/cursor.go b/cursor.go
+index cf0c898..d82bf5e 100644
+--- a/cursor.go
++++ b/cursor.go
+@@ -255,16 +255,16 @@ const flatBand = 6.0
+ 
+ // cursorBand tints the cursorline's band from top to bottom, in content points.
+ func (r *renderer) cursorBand(img *image.RGBA, top, bot, width, offset float64) {
+-	// The theme's own text and accent, blended, laid over the background: it follows every theme's hue and brightness.
+-	share := 0.14
+-	if luminance(r.pal.bg) < 0.18 {
+-		share = 0.20
+-	}
+-	tint := mix(r.pal.text, r.pal.accent, 0.5)
++	// The same solid surface as the pinned footer bar, drawn under the list so the item's text stays on top of it.
+ 	x0, y0, x1, y1 := marginLeft-activeInset+1, top-offset, width-marginRight+activeInset-1, bot-offset
+-	r.fillRoundRect(img, x0, y0, x1, y1, bandRadius, premul(tint, share))
++	fill, edge := mix(r.pal.bg, r.pal.text, barSurface), mix(r.pal.bg, r.pal.text, barSurface+0.10)
++	if !r.clear {
++		// Over an opaque sheet the band rides on top of the text, so it has to stay see-through.
++		fill, edge = premul(r.pal.text, 0.08), premul(r.pal.text, 0.18)
++	}
++	r.fillRoundRect(img, x0, y0, x1, y1, bandRadius, fill)
+ 	// A thin border a step brighter than the fill, like Rex's selected sidebar item.
+-	r.fillRing(img, roundRect(x0, y0, x1, y1, bandRadius), roundRect(x0+1, y0+1, x1-1, y1-1, bandRadius-1), premul(r.pal.text, share+0.08))
++	r.fillRing(img, roundRect(x0, y0, x1, y1, bandRadius), roundRect(x0+1, y0+1, x1-1, y1-1, bandRadius-1), edge)
+ }
+ 
+ // bandRadius rounds the cursor band's corners like a selected sidebar row.
+diff --git a/view.go b/view.go
+index f58e447..b189131 100644
+--- a/view.go
++++ b/view.go
+@@ -420,6 +420,7 @@ func runView(name string, opt viewOptions) error {
+ 		pendingG bool   // a first g, waiting for the second
+ 		curID    int    // the cursor's own small image over the list, 0 for none
+ 		curKey   string // what curID shows, to skip redrawing it
++		bandID   int    // a flat item's solid band, its own image under the list so the text stays on top
+ 		menus    = make(chan menuReply, 4)
+ 		notes    = make(chan string, 4) // a strip note's text, then "" when it times out
+ 		cell     [2]int                 // the last frame's cell size in pixels, for clicks
+@@ -942,8 +943,8 @@ func runView(name string, opt viewOptions) error {
+ 
+ 		// The key cursor is its own small image over the list, so moving it never redraws the sheet.
+ 		{
+-			key, id := "", 0
+-			var img *image.RGBA
++			key, id, bid := "", 0, 0
++			var img, band *image.RGBA
+ 			var row, col, wc, hc int
+ 			if tc.on && !unfocused && !moving && geo == nil && linesNow != nil && pop == nil {
+ 				ls := linesNow()
+@@ -972,7 +973,10 @@ func runView(name string, opt viewOptions) error {
+ 								img = image.NewRGBA(image.Rect(0, 0, wc*cellW, hc*cellH))
+ 								rr := &renderer{fonts: fonts, scale: scale, pal: drawPal(), clear: clear}
+ 								off := (float64(r0*cellH) + float64(offsetPx)) / scale
+-								if flat {
++								if flat && clear {
++									band = image.NewRGBA(img.Bounds())
++									rr.cursorBand(band, top, bot, float64(wc*cellW)/scale, off)
++								} else if flat {
+ 									rr.cursorBand(img, top, bot, float64(wc*cellW)/scale, off)
+ 								} else {
+ 									rr.cursorLine(img, tl, float64(wc*cellW)/scale, off)
+@@ -991,11 +995,20 @@ func runView(name string, opt viewOptions) error {
+ 					kittyUpload(w, img, id)
+ 					kittyPlaceCell(w, row+tabRows, col, id, wc*cellW, hc*cellH, wc, hc, 2)
+ 				}
++				if band != nil {
++					bid = imgID
++					imgID++
++					kittyUpload(w, band, bid)
++					kittyPlaceCell(w, row+tabRows, col, bid, wc*cellW, hc*cellH, wc, hc, -1)
++				}
+ 				if curID != 0 {
+ 					kittyDelete(w, curID)
+ 				}
++				if bandID != 0 {
++					kittyDelete(w, bandID)
++				}
+ 				fmt.Fprint(w, "\x1b[?2026l")
+-				curID, curKey = id, key
++				curID, curKey, bandID = id, key, bid
+ 			}
+ 		}
+ 

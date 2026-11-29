@@ -1,0 +1,137 @@
+From 24ea88597c768ab00cd965f843fbf4159ea3b3b7 Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 14:45:16 -0600
+Subject: [PATCH 35/56] Cursor shows at once; tabs keep their scroll and cursor
+
+---
+ cursor.go |  2 +-
+ view.go   | 49 +++++++++++++++++++++++++++++++++++++++++++------
+ 2 files changed, 44 insertions(+), 7 deletions(-)
+
+diff --git a/cursor.go b/cursor.go
+index f1fa6e8..a9a9d57 100644
+--- a/cursor.go
++++ b/cursor.go
+@@ -294,7 +294,7 @@ func (r *renderer) cursorBlock(img *image.RGBA, tl textLine, c cursorCell, offse
+ }
+ 
+ // reservedKeys are the viewer's own keys; a link's hotkey never shadows them.
+-const reservedKeys = "hjklwbdugGqnNfr0$^/ "
++const reservedKeys = "hjklwbdugGqnNfr0$^/ y"
+ 
+ // hotkeyFor says whether key is free for links to claim.
+ func hotkeyFor(key rune) bool { return !strings.ContainsRune(reservedKeys, key) }
+diff --git a/view.go b/view.go
+index e4c2de8..41960c8 100644
+--- a/view.go
++++ b/view.go
+@@ -1132,9 +1132,15 @@ func runView(name string, opt viewOptions) error {
+ 			}
+ 		}
+ 	}
++	// wantCursor puts the cursor on the list's first line as soon as a freshly shown list has lines: at start, on a tab or filter switch.
++	wantCursor := true
++	var placeFirst func()
+ 	draw := func(force bool) {
+ 		drawFrame(force)
+ 		w.Flush()
++		if wantCursor && placeFirst != nil && !tc.on && pop == nil && !find.open {
++			placeFirst()
++		}
+ 	}
+ 
+ 	// step advances the glide and the fold by one frame and redraws.
+@@ -1371,7 +1377,7 @@ func runView(name string, opt viewOptions) error {
+ 	}
+ 	openLink = func(lr linkRect) {
+ 		if name, ok := isFilterLink(lr.url); ok {
+-			activeFilter, lastStamp, tc.on = name, "", false
++			activeFilter, lastStamp, tc.on, wantCursor = name, "", false, true
+ 			follow, manual, target, shown = !opt.top, 0, 0, 0
+ 			geoGen++
+ 			draw(true)
+@@ -1428,6 +1434,12 @@ func runView(name string, opt viewOptions) error {
+ 		}
+ 		draw(false)
+ 	}
++	placeFirst = func() {
++		if ls := linesNow(); len(ls) > 0 {
++			wantCursor = false
++			place(0, 0, false)
++		}
++	}
+ 	// ensureCursor puts a hidden or lost cursor on the first line in view, and reports whether it was already there.
+ 	ensureCursor := func() bool {
+ 		ls := linesNow()
+@@ -1492,6 +1504,22 @@ func runView(name string, opt viewOptions) error {
+ 			}
+ 		}
+ 	}
++	// copyLink puts the plain link under the cursor on the clipboard with OSC 52, so it works over ssh too; action links stay put.
++	copyLink := func() {
++		if !tc.on || tc.line >= len(lines) {
++			return
++		}
++		tl, cs := lines[tc.line], cellsOf(tc.line)
++		if tc.col >= len(cs) {
++			return
++		}
++		url := tl.runs[cs[tc.col].run].url
++		if !strings.HasPrefix(url, "http") || strings.Contains(url, ".invalid/") {
++			return
++		}
++		fmt.Fprintf(w, "\x1b]52;c;%s\x07", base64.StdEncoding.EncodeToString([]byte(url)))
++		w.Flush()
++	}
+ 	activate := func() {
+ 		if !ensureCursor() {
+ 			return
+@@ -1547,19 +1575,21 @@ func runView(name string, opt viewOptions) error {
+ 		if i == curTab || i < 0 || i >= len(tabs) {
+ 			return
+ 		}
+-		tabState[curTab] = tabView{folded, expanded, shownGrp}
++		tabState[curTab] = tabView{folded, expanded, shownGrp, target, tc, true}
+ 		curTab = i
+-		if st := tabState[i]; st.folded != nil {
++		st := tabState[i]
++		if st.folded != nil {
+ 			folded, expanded, shownGrp = st.folded, st.expanded, st.shownGrp
+ 		} else {
+ 			folded, expanded, shownGrp = map[string]bool{}, map[string]bool{}, map[string]bool{}
+ 		}
+ 		path, lastStamp, activeFilter = listPath(tabs[i].list), "", ""
+-		list, geo, geoTo, pop, tc.on = &List{}, nil, nil, nil, false
++		list, geo, geoTo, pop = &List{}, nil, nil, nil
++		tc, wantCursor = st.cursor, !st.visited || !st.cursor.on
+ 		if find.open {
+ 			find = findState{}
+ 		}
+-		follow, manual, target, shown, started = !opt.top, 0, 0, 0, false
++		follow, manual, target, shown, started = !opt.top && !st.visited, st.scroll, st.scroll, st.scroll, false
+ 		geoGen++
+ 		draw(true)
+ 	}
+@@ -1621,6 +1651,8 @@ func runView(name string, opt viewOptions) error {
+ 			}
+ 		case k.is(keyEnter, 0):
+ 			activate()
++		case k.is('y', 0):
++			copyLink()
+ 		case len(tabs) > 1 && k.mods == 0 && k.code >= '1' && k.code <= '9':
+ 			switchTab(int(k.code - '1'))
+ 		case len(tabs) > 1 && (k.is(']', 0) || k.is(keyTab, 0)):
+@@ -1834,7 +1866,12 @@ func runView(name string, opt viewOptions) error {
+ }
+ 
+ // tabView is what a tab keeps while another shows.
+-type tabView struct{ folded, expanded, shownGrp map[string]bool }
++type tabView struct {
++	folded, expanded, shownGrp map[string]bool
++	scroll                     float64    // where the tab was scrolled, in points
++	cursor                     textCursor // and where its cursor sat, so coming back lands where you left
++	visited                    bool
++}
+ 
+ // foldArrivals folds each {folded} group that wasn't in the last list, and records which groups now show.
+ func foldArrivals(l *List, shown, folded map[string]bool) {

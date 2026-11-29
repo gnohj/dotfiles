@@ -1,0 +1,180 @@
+From 8a559735698712f2fbe0f93fc24b6712c7611b3f Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Fri, 6 Nov 2026 09:47:13 -0600
+Subject: [PATCH 05/56] Drop the count badge from the tab strip
+
+---
+ tabs.go      | 54 ++++++++--------------------------------------------
+ tabs_test.go | 12 ------------
+ view.go      |  2 +-
+ 3 files changed, 9 insertions(+), 59 deletions(-)
+
+diff --git a/tabs.go b/tabs.go
+index ef87527..3005832 100644
+--- a/tabs.go
++++ b/tabs.go
+@@ -6,15 +6,12 @@ import (
+ 	"image"
+ 	"image/draw"
+ 	"os"
+-	"regexp"
+-	"strconv"
+ 	"strings"
+ )
+ 
+ // tab is one list the viewer can switch to from the strip above it.
+ type tab struct {
+ 	label, list string
+-	badge       int
+ 	unread      bool
+ 	seen        map[string]bool
+ 	stamp       string
+@@ -24,7 +21,6 @@ const (
+ 	tabBarPt   = 34.0
+ 	tabPadX    = 9.0
+ 	tabGap     = 2.0
+-	badgeGap   = 4.0
+ 	underlineH = 2.0
+ )
+ 
+@@ -44,34 +40,6 @@ func parseTabs(spec string) ([]*tab, error) {
+ 	return tabs, nil
+ }
+ 
+-var groupCountNumRE = regexp.MustCompile(`·\s*(\d+)\s*$`)
+-
+-// tabBadge sums the "· N" counts of l's open groups: not folded on arrival, and not all done.
+-func tabBadge(l *List) int {
+-	n := 0
+-	for _, g := range l.Groups {
+-		if g.Folded {
+-			continue
+-		}
+-		open := 0
+-		for _, it := range g.Items {
+-			if it.Status != StatusDone {
+-				open++
+-			}
+-		}
+-		if open == 0 {
+-			continue
+-		}
+-		if m := groupCountNumRE.FindStringSubmatch(g.Title); m != nil {
+-			v, _ := strconv.Atoi(m[1])
+-			n += v
+-		} else {
+-			n += open
+-		}
+-	}
+-	return n
+-}
+-
+ func itemKeys(l *List) map[string]bool {
+ 	keys := map[string]bool{}
+ 	for _, g := range l.Groups {
+@@ -82,7 +50,7 @@ func itemKeys(l *List) map[string]bool {
+ 	return keys
+ }
+ 
+-// refresh reloads t's list when its file changed, and reports whether its badge or dot did.
++// refresh reloads t's list when its file changed, and reports whether its dot did.
+ // A tab not showing turns unread when an item arrives that it didn't have when it last showed.
+ func (t *tab) refresh(showing bool) bool {
+ 	stamp := ""
+@@ -97,7 +65,7 @@ func (t *tab) refresh(showing bool) bool {
+ 	if err != nil {
+ 		return false
+ 	}
+-	badge, unread, keys := tabBadge(l), t.unread, itemKeys(l)
++	unread, keys := t.unread, itemKeys(l)
+ 	switch {
+ 	case showing || t.seen == nil:
+ 		t.seen, unread = keys, false
+@@ -109,12 +77,12 @@ func (t *tab) refresh(showing bool) bool {
+ 			}
+ 		}
+ 	}
+-	changed := badge != t.badge || unread != t.unread
+-	t.badge, t.unread = badge, unread
++	changed := unread != t.unread
++	t.unread = unread
+ 	return changed
+ }
+ 
+-// tabBar draws the strip: each label with its count, the active one bold and underlined,
++// tabBar draws the strip: each label, the active one bold and underlined,
+ // a dot on any with unseen items. It returns each tab's left and right edge in points.
+ func (r *renderer) tabBar(tabs []*tab, active, widthPx, heightPx int) (*image.RGBA, [][2]float64) {
+ 	img := image.NewRGBA(image.Rect(0, 0, widthPx, heightPx))
+@@ -123,11 +91,11 @@ func (r *renderer) tabBar(tabs []*tab, active, widthPx, heightPx int) (*image.RG
+ 	}
+ 	s := r.scale
+ 	width, height := float64(widthPx)/s, float64(heightPx)/s
+-	labelFace, badgeFace := r.fonts.face(false, fontSize*s), r.fonts.face(false, metaFontSize*s)
++	labelFace := r.fonts.face(false, fontSize*s)
+ 	boldFace := r.fonts.face(true, fontSize*s)
+ 	track := tracking * fontSize * s
+ 
+-	type span struct{ x0, x1, label float64 }
++	type span struct{ x0, x1 float64 }
+ 	spans := make([]span, len(tabs))
+ 	x := marginLeft
+ 	for i, t := range tabs {
+@@ -137,10 +105,7 @@ func (r *renderer) tabBar(tabs []*tab, active, widthPx, heightPx int) (*image.RG
+ 		}
+ 		lw := r.measure(face, t.label, track) / s
+ 		w := tabPadX + lw + tabPadX
+-		if t.badge > 0 {
+-			w += badgeGap + r.measure(badgeFace, strconv.Itoa(t.badge), track)/s
+-		}
+-		spans[i] = span{x, x + w, lw}
++		spans[i] = span{x, x + w}
+ 		x += w + tabGap
+ 	}
+ 	shift := 0.0
+@@ -165,9 +130,6 @@ func (r *renderer) tabBar(tabs []*tab, active, widthPx, heightPx int) (*image.RG
+ 			face, col = boldFace, r.pal.title
+ 		}
+ 		r.textFace(img, t.label, x0+tabPadX, base, face, col, 0)
+-		if t.badge > 0 {
+-			r.textFace(img, strconv.Itoa(t.badge), x0+tabPadX+sp.label+badgeGap, base, badgeFace, r.pal.doneText, 0)
+-		}
+ 		if i == active {
+ 			r.fillRect(img, x0+2, height-1-underlineH, x1-2, height-1, r.pal.accent)
+ 		}
+diff --git a/tabs_test.go b/tabs_test.go
+index cb042a2..e48b54c 100644
+--- a/tabs_test.go
++++ b/tabs_test.go
+@@ -12,18 +12,6 @@ func TestParseTabs(t *testing.T) {
+ 	}
+ }
+ 
+-func TestTabBadge(t *testing.T) {
+-	l := &List{Groups: []Group{
+-		{Title: "Live · 2", Items: []Item{{Status: StatusPending}, {Status: StatusPending}}},
+-		{Title: "Older · 9", Folded: true, Items: []Item{{Status: StatusPending}}},
+-		{Title: "Merged today · 1", Items: []Item{{Status: StatusDone}}},
+-		{Title: "Loose", Items: []Item{{Status: StatusPending}, {Status: StatusDone}}},
+-	}}
+-	if got := tabBadge(l); got != 3 {
+-		t.Fatalf("tabBadge = %d, want 3: folded and all-done groups don't count", got)
+-	}
+-}
+-
+ func TestTabKeys(t *testing.T) {
+ 	for in, want := range map[string]keyPress{
+ 		"\t":        {code: keyTab},
+diff --git a/view.go b/view.go
+index dd7f402..4c35a9a 100644
+--- a/view.go
++++ b/view.go
+@@ -1000,7 +1000,7 @@ func runView(name string, opt viewOptions) error {
+ 			}
+ 			key := fmt.Sprint(curTab, drawPal(), ws, tabRows)
+ 			for _, t := range tabs {
+-				key += fmt.Sprint(t.badge, t.unread)
++				key += fmt.Sprint(t.unread)
+ 			}
+ 			if force || changed || !tabStrip.valid || key != tabKey {
+ 				r := &renderer{fonts: fonts, scale: scale, pal: drawPal(), clear: clear}

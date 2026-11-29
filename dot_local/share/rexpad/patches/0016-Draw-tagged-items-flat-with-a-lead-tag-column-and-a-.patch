@@ -1,0 +1,408 @@
+From 3cdc6059a713bcd08499591374f61144bc5a60af Mon Sep 17 00:00:00 2001
+From: gnohj <gnohj@users.noreply.github.com>
+Date: Sat, 14 Nov 2026 16:09:27 -0600
+Subject: [PATCH 16/56] Draw tagged items flat with a lead tag column and a
+ whole-item cursor band
+
+---
+ cursor.go | 35 ++++++++++++++++++++++++----
+ lines.go  | 70 ++++++++++++++++++++++++++++++++++++++++++++++++-------
+ render.go | 41 ++++++++++++++++++++++++++++++++
+ spans.go  | 11 ++++++---
+ view.go   | 29 +++++++++++++++++++----
+ 5 files changed, 165 insertions(+), 21 deletions(-)
+
+diff --git a/cursor.go b/cursor.go
+index 9cafcae..1a738a4 100644
+--- a/cursor.go
++++ b/cursor.go
+@@ -26,7 +26,8 @@ type textLine struct {
+ 	base   float64
+ 	runs   []textRun
+ 	toggle string
+-	row    int // the layout row it belongs to
++	row    int  // the layout row it belongs to
++	flat   bool // its item draws flat, so the cursor lights the whole item
+ }
+ 
+ // cursorCell is one cursor stop: a character, or a whole pill.
+@@ -69,7 +70,6 @@ func (r *renderer) runsOf(segs []seg, x float64) []textRun {
+ func (r *renderer) textLines(l *List, widthPts float64) []textLine {
+ 	rows, _ := layout(l)
+ 	left, right := marginLeft, widthPts-marginRight
+-	tx := left + textX
+ 	var out []textLine
+ 	for ri, rw := range rows {
+ 		cy := rw.center
+@@ -82,6 +82,7 @@ func (r *renderer) textLines(l *List, widthPts float64) []textLine {
+ 			continue
+ 		}
+ 		il := rw.item.lines
++		tx := left + itemTextX(rw.item)
+ 		for i, ln := range il.main {
+ 			tl := textLine{base: cy + baselineOffset + float64(i)*lineH, runs: r.runsOf(ln, tx)}
+ 			if i == 0 && len(il.right) > 0 {
+@@ -94,7 +95,7 @@ func (r *renderer) textLines(l *List, widthPts float64) []textLine {
+ 		}
+ 		for i, sl := range il.subs {
+ 			lx := tx + subIndent*float64(sl.depth)
+-			tl := textLine{base: cy + baselineOffset + il.subY(i), runs: r.runsOf(sl.segs, lx+subIndent), toggle: sl.toggle}
++			tl := textLine{base: cy + baselineOffset + il.subY(i), runs: r.runsOf(sl.segs, lx+il.noteX(sl)), toggle: sl.toggle}
+ 			if len(sl.right) > 0 {
+ 				tl.runs = append(tl.runs, r.runsOf(sl.right, right-sl.inset-r.segsWidth(sl.right))...)
+ 			}
+@@ -102,6 +103,7 @@ func (r *renderer) textLines(l *List, widthPts float64) []textLine {
+ 		}
+ 		for i := first; i < len(out); i++ {
+ 			out[i].row = ri
++			out[i].flat = rw.kind == rowItem && rw.item.lines.lead != nil
+ 		}
+ 	}
+ 	return out
+@@ -110,6 +112,21 @@ func (r *renderer) textLines(l *List, widthPts float64) []textLine {
+ // hotkeyRe reads a link title's leading "[k]", the key that fires the link on the cursor's item.
+ var hotkeyRe = regexp.MustCompile(`^\[(.)\]\s*`)
+ 
++// primaryRun is a flat item's main button: the first link with a hotkey among the lines of line i's item.
++func primaryRun(ls []textLine, i int) (int, textRun, bool) {
++	for j := range ls {
++		if ls[j].row != ls[i].row {
++			continue
++		}
++		for _, run := range ls[j].runs {
++			if k, _ := splitHotkey(run.title); k != 0 && run.url != "" {
++				return j, run, true
++			}
++		}
++	}
++	return 0, textRun{}, false
++}
++
+ // splitHotkey cuts a link title into its hotkey and the rest, which is the confirm prompt or menu.
+ func splitHotkey(title string) (rune, string) {
+ 	if m := hotkeyRe.FindStringSubmatch(title); m != nil {
+@@ -234,6 +251,15 @@ const cursorLineAlpha = 0.16
+ 
+ // cursorLine shades the cursor's whole line, like vim's cursorline, scrolled up by offset points.
+ func (r *renderer) cursorLine(img *image.RGBA, tl textLine, width, offset float64) {
++	top := tl.base - baselineOffset - lineH/2
++	r.cursorBand(img, top, top+lineH, width, offset)
++}
++
++// flatBand is how far a flat item's cursor band reaches past its first and last lines.
++const flatBand = 6.0
++
++// cursorBand tints the cursorline's band from top to bottom, in content points.
++func (r *renderer) cursorBand(img *image.RGBA, top, bot, width, offset float64) {
+ 	dir := 1.0
+ 	if luminance(r.pal.bg) > 0.5 {
+ 		dir = -1
+@@ -243,8 +269,7 @@ func (r *renderer) cursorLine(img *image.RGBA, tl textLine, width, offset float6
+ 	}
+ 	bg := r.pal.bg
+ 	tint := color.RGBA{ch(bg.R, cursorLineLift[0]), ch(bg.G, cursorLineLift[1]), ch(bg.B, cursorLineLift[2]), 255}
+-	top := tl.base - baselineOffset - lineH/2 - offset
+-	r.fillRoundRect(img, marginLeft-activeInset+1, top, width-marginRight+activeInset-1, top+lineH, 4, premul(tint, cursorLineAlpha))
++	r.fillRoundRect(img, marginLeft-activeInset+1, top-offset, width-marginRight+activeInset-1, bot-offset, 4, premul(tint, cursorLineAlpha))
+ }
+ 
+ // cursorColor is the terminal's own cursor color when it reports one, else the accent.
+diff --git a/lines.go b/lines.go
+index 9d8238d..8dda394 100644
+--- a/lines.go
++++ b/lines.go
+@@ -76,6 +76,7 @@ type subLine struct {
+ 
+ // itemLines is an item's wrapped text followed by its note lines.
+ type itemLines struct {
++	lead   *seg // a flat item's tag, drawn in the checkbox's place
+ 	main   [][]seg
+ 	right  []seg
+ 	subs   []subLine
+@@ -98,6 +99,39 @@ func (il itemLines) subY(i int) float64 {
+ 	return float64(len(il.main)+i)*lineH + il.subs[i].dy
+ }
+ 
++const (
++	leadW     = 56.0 // a flat item's tag column
++	leadTextX = leadW + 9.0
++	flatPad   = 10.0 // room under a flat item's last line, above its divider
++)
++
++var leadRE = regexp.MustCompile(`^\{\{([^{}]+)\}\}\s*`)
++
++// leadOf splits an item's opening {{tag}} from its text. Such an item draws flat: the tag in a column where the checkbox was, a bold title, no card.
++func leadOf(text string) (seg, string, bool) {
++	m := leadRE.FindStringSubmatch(text)
++	if m == nil {
++		return seg{}, text, false
++	}
++	return parseChip(m[1]), text[len(m[0]):], true
++}
++
++// noteX is how far a note line's text sits right of its depth: a flat item's note lines align with its title, details keep their quote inset.
++func (il itemLines) noteX(sl subLine) float64 {
++	if il.lead != nil && !sl.detail {
++		return 0
++	}
++	return subIndent
++}
++
++// itemTextX is where an item's text starts from the content's left edge.
++func itemTextX(it *Item) float64 {
++	if _, _, ok := leadOf(it.Text); ok {
++		return leadTextX
++	}
++	return textX
++}
++
+ var linkRE = regexp.MustCompile(`\[([^\]]+)\]\((https?://[^)\s]+)(?:\s+"([^"]*)")?\)`)
+ 
+ // parseSegs splits Markdown links and `meta` spans out of a line.
+@@ -262,7 +296,16 @@ func buildLinesWith(it *Item, expanded map[string]bool, wrap func(segs []seg, in
+ 	if mainRight != "" {
+ 		il.right = parseSegs(mainRight)
+ 	}
+-	il.main = wrap(parseSegs(mainText), reserve+room(il.right))
++	mainSegs := parseSegs(mainText)
++	if lead, rest, ok := leadOf(mainText); ok {
++		il.lead, mainSegs = &lead, parseSegs(rest)
++		for i := range mainSegs {
++			if mainSegs[i].chip == chipNone && mainSegs[i].url == "" {
++				mainSegs[i].bold = true
++			}
++		}
++	}
++	il.main = wrap(mainSegs, reserve+room(il.right))
+ 	carded := false
+ 	for i, nl := range notes {
+ 		text, isDetail := detailText(nl)
+@@ -292,7 +335,11 @@ func buildLinesWith(it *Item, expanded map[string]bool, wrap func(segs []seg, in
+ 		if carded {
+ 			inset = cardPadR
+ 		}
+-		for j, line := range wrap(segs, subIndent*float64(depth+1)+room(right)+inset) {
++		lead := subIndent
++		if il.lead != nil && !isDetail {
++			lead = 0
++		}
++		for j, line := range wrap(segs, subIndent*float64(depth)+lead+room(right)+inset) {
+ 			sl := subLine{segs: line, cont: j > 0, depth: depth, style: style, detail: isDetail, inset: inset}
+ 			if j == 0 {
+ 				sl.right = right
+@@ -305,13 +352,16 @@ func buildLinesWith(it *Item, expanded map[string]bool, wrap func(segs []seg, in
+ 		}
+ 	}
+ 	il.spaceCards()
++	if il.lead != nil {
++		il.pad += flatPad
++	}
+ 	return il
+ }
+ 
+ // wrapItem lays out it's lines, filled greedily by word, for a row whose content ends at right.
+ func (r *renderer) wrapItem(it *Item, right float64) itemLines {
+ 	return buildLinesWith(it, r.expanded, func(segs []seg, indent float64) [][]seg {
+-		return r.wrapSegs(segs, right-marginLeft-textX-indent)
++		return r.wrapSegs(segs, right-marginLeft-itemTextX(it)-indent)
+ 	}, r.segsWidth)
+ }
+ 
+@@ -460,7 +510,7 @@ func segsText(segs []seg) string {
+ // itemText draws an item's wrapped text, find matches highlighted, then its
+ // chevron and note lines. The row's first line is centered on cy.
+ func (r *renderer) itemText(img *image.RGBA, it *Item, il itemLines, left, right, cy float64, col color.RGBA, marks []span) {
+-	tx := left + textX
++	tx := left + itemTextX(it)
+ 	plain, at := plainText(it.Text), 0
+ 	end := tx
+ 	for i, ln := range il.main {
+@@ -537,7 +587,7 @@ func (p palette) lifted(clear bool) palette {
+ // dotsAt is where an item's working dots go: just after its last line of
+ // text, and how far that line is below the row's center line.
+ func (r *renderer) dotsAt(it *Item, il itemLines, left float64) (x, dy float64) {
+-	tx := left + textX
++	tx := left + itemTextX(it)
+ 	end := tx
+ 	if n := len(il.main); n > 0 {
+ 		end = r.segs(nil, it, il.main[n-1], tx, 0, math.Inf(1), color.RGBA{}, nil, nil, 0)
+@@ -561,7 +611,7 @@ func (r *renderer) subLines(img *image.RGBA, it *Item, il itemLines, tx, right,
+ 		case !sl.cont && sl.style == styleNote:
+ 			r.textFace(img, bullet, lx+bulletX, base, r.fonts.face(false, fontSize*r.scale), dim, 0)
+ 		}
+-		r.segs(img, it, sl.segs, lx+subIndent, base, right-sl.inset, col, hit, nil, 0)
++		r.segs(img, it, sl.segs, lx+il.noteX(sl), base, right-sl.inset, col, hit, nil, 0)
+ 		r.rightPart(img, it, sl.right, right-sl.inset, base, col, hit)
+ 	}
+ }
+@@ -596,7 +646,11 @@ func (r *renderer) segs(img *image.RGBA, it *Item, segs []seg, x, base, right fl
+ 			c = link
+ 		}
+ 		if sg.chip == chipOutline || sg.chip == chipFill {
+-			w := r.pill(img, sg, x, base, c)
++			rad := chipHalfH
++			if it != nil && it.lines.lead != nil {
++				rad = 4
++			}
++			w := r.pillRad(img, sg, x, base, c, rad)
+ 			if sg.url != "" && hit != nil {
+ 				hit(linkRect{x, base - baselineOffset - chipHalfH, x + w, base - baselineOffset + chipHalfH, sg.url, sg.title})
+ 			}
+@@ -731,11 +785,11 @@ func (r *renderer) hits(l *List, widthPts float64, geo []rowGeo) (links []linkRe
+ 		geo = nil
+ 	}
+ 	left, right := marginLeft, widthPts-marginRight
+-	tx := left + textX
+ 	for i, rw := range rows {
+ 		if rw.kind != rowItem {
+ 			continue
+ 		}
++		tx := left + itemTextX(rw.item)
+ 		cy := rw.center
+ 		if geo != nil {
+ 			if geo[i].open < 1 {
+diff --git a/render.go b/render.go
+index 038ab09..04ff914 100644
+--- a/render.go
++++ b/render.go
+@@ -455,6 +455,13 @@ func (r *renderer) item(img *image.RGBA, it *Item, left, right, cy float64, mark
+ 		r.fillRoundRect(img, left-activeInset, cy-itemPitch/2+2, right+activeInset, cy+itemPitch/2-2+ex, 6, r.pal.activeBg)
+ 	}
+ 
++	if it.lines.lead != nil {
++		r.leadTag(img, *it.lines.lead, left, cy)
++		bottom := cy + itemPitch/2 + ex
++		r.fillRect(img, left, bottom-1, right, bottom, r.pal.divider)
++		r.flatText(img, it, left, right, cy, marks)
++		return
++	}
+ 	r.cards(img, it, it.lines, left, right, cy)
+ 
+ 	bx, by := left+boxCenter-boxSize/2, cy-boxSize/2
+@@ -487,6 +494,40 @@ func (r *renderer) item(img *image.RGBA, it *Item, left, right, cy float64, mark
+ 	r.itemText(img, it, it.lines, left, right, cy, col, marks)
+ }
+ 
++// flatText draws a flat item's text: dimmed when done, with its working dots.
++func (r *renderer) flatText(img *image.RGBA, it *Item, left, right, cy float64, marks []span) {
++	col := r.pal.text
++	if it.Status == StatusDone {
++		col = r.pal.doneText
++	}
++	if show := r.spinShow(it); show > 0 && r.dots {
++		x, dy := r.dotsAt(it, it.lines, left)
++		r.workingDots(img, x, cy+dy, r.dotsPhase, show)
++	}
++	r.itemText(img, it, it.lines, left, right, cy, col, marks)
++}
++
++// leadTag draws a flat item's tag as a small capitalized label in a tinted box, in the tag's theme color.
++func (r *renderer) leadTag(img *image.RGBA, sg seg, x, cy float64) {
++	col := r.chipColor(sg, r.pal.doneText)
++	x0, x1, y0, y1 := x, x+leadW, cy-chipHalfH+1, cy+chipHalfH-1
++	text := col
++	switch {
++	case sg.chip == chipFill:
++		r.fillRoundRect(img, x0, y0, x1, y1, 3, col)
++		text = r.pal.bg
++		text.A = 255
++	case r.clear:
++		r.fillRoundRect(img, x0, y0, x1, y1, 3, premul(col, 0.18))
++	default:
++		r.fillRoundRect(img, x0, y0, x1, y1, 3, mix(col, r.pal.bg, 0.82))
++	}
++	face := r.fonts.face(true, (chipFontSize-1.5)*r.scale)
++	t := strings.ToUpper(sg.text)
++	tw := r.measure(face, t, tracking*fontSize*r.scale) / r.scale
++	r.textFace(img, t, math.Max(x0+3, (x0+x1)/2-tw/2), cy+3.5, face, text, x1-x0-6)
++}
++
+ // --- text ---------------------------------------------------------------
+ 
+ // text draws s with its baseline at (x, y) points, truncating with an
+diff --git a/spans.go b/spans.go
+index 68237fb..284edca 100644
+--- a/spans.go
++++ b/spans.go
+@@ -185,6 +185,11 @@ func (r *renderer) segsWidth(segs []seg) float64 {
+ 
+ // pill draws a chip's pill with its left edge at x on baseline base and returns its advance.
+ func (r *renderer) pill(img *image.RGBA, sg seg, x, base float64, col color.RGBA) float64 {
++	return r.pillRad(img, sg, x, base, col, chipHalfH)
++}
++
++// pillRad is pill with its corners rounded by rad instead of fully.
++func (r *renderer) pillRad(img *image.RGBA, sg seg, x, base float64, col color.RGBA, rad float64) float64 {
+ 	w := r.chipWidth(sg)
+ 	if img == nil {
+ 		return w
+@@ -194,12 +199,12 @@ func (r *renderer) pill(img *image.RGBA, sg seg, x, base float64, col color.RGBA
+ 	y0, y1 := cy-chipHalfH, cy+chipHalfH
+ 	text := col
+ 	if sg.chip == chipFill {
+-		r.fillRoundRect(img, x0, y0, x1, y1, chipHalfH, col)
++		r.fillRoundRect(img, x0, y0, x1, y1, rad, col)
+ 		text = r.pal.bg
+ 		text.A = 255
+ 	} else {
+-		outer := roundRect(x0, y0, x1, y1, chipHalfH)
+-		inner := roundRect(x0+1, y0+1, x1-1, y1-1, chipHalfH-1)
++		outer := roundRect(x0, y0, x1, y1, rad)
++		inner := roundRect(x0+1, y0+1, x1-1, y1-1, rad-1)
+ 		r.fillRing(img, outer, inner, col)
+ 	}
+ 	face := r.fonts.face(false, chipFontSize*r.scale)
+diff --git a/view.go b/view.go
+index 293bbb6..4ccbacc 100644
+--- a/view.go
++++ b/view.go
+@@ -895,18 +895,31 @@ func runView(name string, opt viewOptions) error {
+ 					cs := (&renderer{fonts: fonts, scale: scale, pal: pal}).cells(tl)
+ 					if tc.col < len(cs) {
+ 						c := cs[tc.col]
+-						top := tl.base - baselineOffset - lineH/2 - 2
+-						y0 := top*scale - float64(offsetPx)
+-						if y0 >= 0 && y0+lineH*scale < float64(viewPx) {
++						// A flat item lights up whole, so the band spans every line of the cursor's item.
++						top, bot := tl.base-baselineOffset-lineH/2-2, tl.base-baselineOffset+lineH/2+2
++						flat := tl.flat
++						if flat {
++							for _, l2 := range ls {
++								if l2.row == tl.row {
++									top, bot = math.Min(top, l2.base-baselineOffset-lineH/2-flatBand), math.Max(bot, l2.base-baselineOffset+lineH/2+flatBand)
++								}
++							}
++						}
++						y0, y1 := top*scale-float64(offsetPx), bot*scale-float64(offsetPx)
++						if (flat && y1 > 0 && y0 < float64(viewPx)) || (y0 >= 0 && y1 < float64(viewPx)) {
+ 							c0, c1 := 0, ws.cols
+-							r0, r1 := int(y0)/cellH, min(rows, int(math.Ceil((y0+(lineH+4)*scale)/float64(cellH))))
++							r0, r1 := int(math.Max(0, y0))/cellH, min(rows, int(math.Ceil(math.Min(y1, float64(viewPx))/float64(cellH))))
+ 							row, col, wc, hc = r0+1, c0+1, c1-c0, r1-r0
+ 							key = fmt.Sprint(tc.line, tc.col, row, col, wc, hc, offsetPx, pal, scale, linesKey)
+ 							if key != curKey || force {
+ 								img = image.NewRGBA(image.Rect(0, 0, wc*cellW, hc*cellH))
+ 								rr := &renderer{fonts: fonts, scale: scale, pal: drawPal(), clear: clear}
+ 								off := (float64(r0*cellH) + float64(offsetPx)) / scale
+-								rr.cursorLine(img, tl, float64(wc*cellW)/scale, off)
++								if flat {
++									rr.cursorBand(img, top, bot, float64(wc*cellW)/scale, off)
++								} else {
++									rr.cursorLine(img, tl, float64(wc*cellW)/scale, off)
++								}
+ 								rr.cursorBlock(img, tl, c, off)
+ 							}
+ 						}
+@@ -1363,6 +1376,12 @@ func runView(name string, opt viewOptions) error {
+ 		}
+ 		if tl.toggle != "" {
+ 			toggleDetail(tl.toggle)
++			return
++		}
++		if tl.flat {
++			if j, run, ok := primaryRun(lines, tc.line); ok {
++				openLink(linkRect{run.x, lines[j].base - lineH + 4, run.x + run.w, lines[j].base + 5, run.url, run.title})
++			}
+ 		}
+ 	}
+ 
