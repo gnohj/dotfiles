@@ -77,8 +77,8 @@ function M.setup()
         toast(ctx.block_id, "Not a git repo")
         return
       end
-      local run = 'lazygit; "${REX_BIN_DIR:+$REX_BIN_DIR/}rex" do -s "${REX_SESSION:-$REX_BLOCK}" -b "$REX_BLOCK" popup_return source="$0" >/dev/null 2>&1'
-      c.popup(ctx, 0.05, 0.05, { "/bin/sh", "-c", run, ctx.block_id }, { cwd = cwd, label = "lazygit" })
+      local run = 't=$(date +%s); d="$HOME/.logs/lazygit-popup"; l="${XDG_STATE_HOME:-$HOME/.local/state}/lazygit/development.log"; n=$(wc -l < "$l" 2>/dev/null || echo 0); lazygit --debug; mkdir -p "$d" && { echo "key=$1 shell=$t cwd=$PWD"; tail -n +$((n + 1)) "$l" | head -n 160; } > "$d/$t.log" 2>/dev/null; "${REX_BIN_DIR:+$REX_BIN_DIR/}rex" do -s "${REX_SESSION:-$REX_BLOCK}" -b "$REX_BLOCK" popup_return source="$0" >/dev/null 2>&1'
+      c.popup(ctx, 0.05, 0.05, { "/bin/sh", "-c", run, ctx.block_id, tostring(os.time and os.time() or 0) }, { cwd = cwd, label = "lazygit" })
     end,
   }
 
