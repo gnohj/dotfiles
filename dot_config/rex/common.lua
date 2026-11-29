@@ -180,7 +180,9 @@ end
 
 function M.popup(ctx, side, top, command, opts)
   opts = opts or {}
+  local mark = opts.mark or function() end
   local view = M.windows()
+  mark("view")
   local window = M.tab_of_block(view, ctx.block_id)
   if close_popups(view, window) then
     M.restore_popup_source(window)
@@ -188,8 +190,11 @@ function M.popup(ctx, side, top, command, opts)
   end
   if window ~= nil then M.write_state(popup_key(window), ctx.block_id) end
   -- Centred on the whole window, as far as the box fits beside the sidebar.
+  mark("state")
   local rect, size = measure(window, ctx.block_id)
+  mark("measure")
   local left = math.max(0.01, side - sidebar_share(rect, size) / 2)
+  mark("sidebar")
   local w, h = 1 - 2 * side, 1 - 2 * top
   M.fail(select(2, rex.session.new_layer{
     window_id = window and window.window_id,
@@ -197,7 +202,10 @@ function M.popup(ctx, side, top, command, opts)
     focus = true,
     layout = rex.layout.block{ flavor = M.SHELL, label = opts.label or M.POPUP_LABEL, options = { command = command, cwd = opts.cwd, size = layer_size(rect, size, w, h) } },
   }))
+  mark("new_layer")
   refresh_window_px()
+  mark("refresh_start")
+  return true
 end
 
 -- Rex drops a select sent before the app knows the tab; unfocused, a miss leaves the server on the shown tab.

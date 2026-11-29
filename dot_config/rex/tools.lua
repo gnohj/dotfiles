@@ -71,14 +71,28 @@ function M.setup()
     title = "Lazygit (floating)",
     category = "Tools",
     run = function(ctx, args)
+      local marks = {}
+      local function mark(name) marks[#marks + 1] = { name, os.clock() } end
+      mark("start")
       if c.forward(ctx, "lazygit") then return end
       local cwd = c.block_cwd(ctx.block_id)
+      mark("cwd")
       if not in_repo(cwd) then
         toast(ctx.block_id, "Not a git repo")
         return
       end
-      local run = 't=$(date +%s); d="$HOME/.logs/lazygit-popup"; l="${XDG_STATE_HOME:-$HOME/.local/state}/lazygit/development.log"; n=$(wc -l < "$l" 2>/dev/null || echo 0); lazygit --debug; mkdir -p "$d" && { echo "key=$1 shell=$t cwd=$PWD"; tail -n +$((n + 1)) "$l" | head -n 160; } > "$d/$t.log" 2>/dev/null; "${REX_BIN_DIR:+$REX_BIN_DIR/}rex" do -s "${REX_SESSION:-$REX_BLOCK}" -b "$REX_BLOCK" popup_return source="$0" >/dev/null 2>&1'
-      c.popup(ctx, 0.05, 0.05, { "/bin/sh", "-c", run, ctx.block_id, tostring(os.time and os.time() or 0) }, { cwd = cwd, label = "lazygit" })
+      mark("in_repo")
+      local run = [[now() { perl -MTime::HiRes=time -e 'printf "%.3f", time'; }; t=$(now); d="$HOME/.logs/lazygit-popup"; echo "shell=$t" >> "$d/shell.log"; l="${XDG_STATE_HOME:-$HOME/.local/state}/lazygit/development.log"; n=$(wc -l < "$l" 2>/dev/null || echo 0); lazygit --debug; mkdir -p "$d" && { echo "shell=$t exit=$(now) cwd=$PWD"; tail -n +$((n + 1)) "$l" | head -n 160; } > "$d/$t.log" 2>/dev/null; "${REX_BIN_DIR:+$REX_BIN_DIR/}rex" do -s "${REX_SESSION:-$REX_BLOCK}" -b "$REX_BLOCK" popup_return source="$0" >/dev/null 2>&1]]
+      if not c.popup(ctx, 0.05, 0.05, { "/bin/sh", "-c", run, ctx.block_id }, { cwd = cwd, label = "lazygit", mark = mark }) then return end
+      local wall = rex.exec{ "perl", "-MTime::HiRes=time", "-e", 'printf "%.3f", time' }
+      local now, base = os.clock(), tonumber(wall and wall.stdout or "")
+      local f = base and io.open(c.HOME .. "/.logs/lazygit-popup/lua.log", "a")
+      if f then
+        local parts = {}
+        for _, m in ipairs(marks) do parts[#parts + 1] = string.format("%s=%.3f", m[1], base - (now - m[2])) end
+        f:write(table.concat(parts, " "), "\n")
+        f:close()
+      end
     end,
   }
 
