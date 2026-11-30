@@ -126,6 +126,7 @@ rex.bind(P .. "shift+r", "client.config.reload")
 rex.bind(P .. "[", "pane.copy_mode.enter")
 rex.bind(P .. "/", "client.find.open")
 rex.bind(P .. "u", "client.prompt.previous")
+rex.bind(P .. "shift+c", "client.notice.dismiss")
 
 -- cmd+shift+v: copied files or a copied image sent to the pane's host and pasted as paths.
 if has_paste then rex.bind("cmd+shift+v", "file_paste") end
