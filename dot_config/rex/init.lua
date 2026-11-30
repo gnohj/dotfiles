@@ -30,16 +30,16 @@ rex.bind(P .. "ctrl+a", "pane.send_key", { key = "ctrl+a" })
 
 -- Tabs: new, next/previous, last, close others, rename on prefix+%.
 rex.bind(P .. "c", "client.tab.new")
-rex.bind(P .. "n", "client.tab.next")
-rex.bind(P .. "p", "client.tab.previous")
-rex.bind("ctrl+tab", "client.tab.next")
-rex.bind("ctrl+shift+tab", "client.tab.previous")
-rex.bind("ctrl+[Backquote]", "client.tab.previous")
+rex.bind(P .. "n", "next_tab")
+rex.bind(P .. "p", "previous_tab")
+rex.bind("ctrl+tab", "next_tab")
+rex.bind("ctrl+shift+tab", "previous_tab")
+rex.bind("ctrl+[Backquote]", "previous_tab")
 rex.bind(P .. "shift+5", "client.tab.rename")
 
 for i = 1, 9 do
-  rex.bind(P .. i, "client.tab.goto", { index = i })
-  rex.bind("ctrl+" .. i, "client.tab.goto", { index = i })
+  rex.bind(P .. i, "goto_tab", { index = i })
+  rex.bind("ctrl+" .. i, "goto_tab", { index = i })
 end
 
 rex.bind("ctrl+space", "last_tab")

@@ -1,4 +1,4 @@
--- Tab actions: last-tab toggle, close all but the first; next/previous and go to N are the app's own.
+-- Tab actions: next/previous, go to N, last-tab toggle, close all but the first.
 local c = require("common")
 
 local M = {}
@@ -29,6 +29,39 @@ local function neighbour_tab(ctx, view, step)
 end
 
 function M.setup()
+  rex.action{
+    name = "next_tab",
+    title = "Next Tab",
+    category = "Tabs",
+    run = function(ctx, args)
+      local view = c.windows()
+      switch_tab(ctx, view, neighbour_tab(ctx, view, 1))
+    end,
+  }
+
+  rex.action{
+    name = "previous_tab",
+    title = "Previous Tab",
+    category = "Tabs",
+    run = function(ctx, args)
+      local view = c.windows()
+      switch_tab(ctx, view, neighbour_tab(ctx, view, -1))
+    end,
+  }
+
+  rex.action{
+    name = "goto_tab",
+    title = "Go to Tab N (1-based)",
+    category = "Tabs",
+    args = { index = "integer" },
+    run = function(ctx, args)
+      local view = c.windows()
+      local w = view.windows[args.index]
+      if w == nil then return end
+      switch_tab(ctx, view, w.window_id)
+    end,
+  }
+
   -- Bounce to the tab shown before this one; Rex's focus history covers mouse and sidebar switches too.
   rex.action{
     name = "last_tab",
