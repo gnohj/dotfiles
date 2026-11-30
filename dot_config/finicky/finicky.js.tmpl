@@ -47,7 +47,8 @@ export default {
     {
       match: [
         "*.atlassian.net/*",
-        /^https?:\/\/github\.com\/iheartradio([/?#]|$)/,
+        "github.com/*",
+        "*.github.com/*",
         "*.iheart.com/*",
 {{- $env := joinPath .chezmoi.homeDir ".config/work/env" }}
 {{- if stat $env }}{{ with regexFind "(?m)^WORK_INTERNAL_DOMAIN=.+$" (include $env) }}
