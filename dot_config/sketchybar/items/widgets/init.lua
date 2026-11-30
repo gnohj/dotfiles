@@ -24,7 +24,8 @@ require("items.widgets.disk")
 require("items.widgets.memory")
 require("items.widgets.cpu")
 local paint = os.getenv("HOME") .. "/.config/sketchybar/items/widgets/iheart-glyph.sh"
-local work = io.open(paint, "r")
+-- The work overlay deploys the glyph script on every Mac, so the IT-assigned account is what marks the work laptop.
+local work = os.getenv("USER") ~= "gnohj" and io.open(paint, "r")
 if work then
 	work:close()
 end
