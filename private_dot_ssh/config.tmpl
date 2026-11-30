@@ -15,6 +15,8 @@ Host github.com
 {{- if eq .chezmoi.os "darwin" }}
 Host fleet-dev-box
   HostName {{ .devbox_host }}
+  # The bare name also resolves to unreachable home-LAN IPv6 addresses, which stall each connection about 40s; the tailnet address is IPv4.
+  AddressFamily inet
   ForwardAgent no
   IdentitiesOnly yes
   IdentityFile ~/.ssh/id_ed25519
