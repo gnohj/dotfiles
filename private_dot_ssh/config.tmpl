@@ -30,6 +30,8 @@ Host tailscale
 # LocalForward points this mac's 8085 at the box's, so radioctl's OAuth callback
 # (redirect_uri is hardcoded 127.0.0.1:8085) reaches the listener waiting on the box.
 Host {{ .devbox_host }} {{ .devbox_host }}-* tailscale
+  # Same fix as fleet-dev-box: skip the unreachable home-LAN IPv6 addresses.
+  AddressFamily inet
   ForwardAgent yes
   IdentityFile ~/.ssh/id_ed25519
   RemoteForward 9222 127.0.0.1:9222
