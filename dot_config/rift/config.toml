@@ -141,6 +141,7 @@ app_rules = [
   { app_name = "slack", workspace = "W" },
   { app_id = "com.bitwarden.desktop", workspace = "V" },
   { app_id = "io.tailscale.ipn.macsys", workspace = "U" },
+  { app_id = "io.tailscale.ipn.macos", workspace = "U" },
   { app_id = "com.apple.finder", workspace = "F" },
   { app_id = "org.localsend.localsendApp", workspace = "F" },
   { app_id = "com.apple.Photos", workspace = "F" },
