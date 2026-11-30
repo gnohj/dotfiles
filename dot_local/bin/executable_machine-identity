@@ -15,7 +15,7 @@ _attached_ips() {
 # Name not IP (ssh config is keyed by name); OS filter skips phones; shape-checked against ssh option injection.
 _peer_host() {
   tailscale status 2>/dev/null |
-    awk -v ip="$1" '$1 == ip && ($4 == "macOS" || $4 == "linux" || $4 == "windows") { print $2; exit }' |
+    awk -v ip="$1" '$1 == ip && ($4 == "macOS" || $4 == "linux" || $4 == "windows") && $0 !~ /offline/ { print $2; exit }' |
     grep -xE '[A-Za-z0-9][A-Za-z0-9._-]*'
 }
 
