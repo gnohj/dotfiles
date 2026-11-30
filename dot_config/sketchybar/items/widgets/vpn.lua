@@ -21,6 +21,7 @@ local vpn = sbar.add("item", constants.items.VPN, {
 		string = "—",
 		color = colors.text,
 		padding_left = 0,
+		padding_right = 0,
 	},
 	script = work and "~/.config/sketchybar/items/widgets/vpn_cisco.sh" or "~/.config/sketchybar/items/widgets/vpn.sh",
 	click_script = work and "open -a 'Cisco Secure Client'" or "open -a 'Private Internet Access'",

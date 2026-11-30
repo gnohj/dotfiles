@@ -28,16 +28,19 @@ label="$(printf '%s\n' "$remaining" | awk '{
     if ($(i+1) ~ /^Minutes?$/) { m = $i; seen = 1 }
   }
   h += d * 24
-  if (!seen) print "on"
-  else if (h > 0) printf "%dh%02d", h, m
+  if (!seen) exit
+  if (h > 0) printf "%dh%02d", h, m
   else printf "%dm", m
 }')"
-[ -z "$label" ] && label="on"
 
 case "$state" in
   Connected)
-    sketchybar --set "$NAME" icon="$ICON_ON" icon.color="$ACCENT" icon.padding_right=2 \
-      label="$label" label.color="$TEXT" label.drawing=on ;;
+    if [ -n "$label" ]; then
+      sketchybar --set "$NAME" icon="$ICON_ON" icon.color="$ACCENT" icon.padding_right=2 \
+        label="$label" label.color="$TEXT" label.drawing=on
+    else
+      sketchybar --set "$NAME" icon="$ICON_ON" icon.color="$ACCENT" icon.padding_right=0 label.drawing=off
+    fi ;;
   Connecting | Reconnecting | Disconnecting)
     sketchybar --set "$NAME" icon="$ICON_OFF" icon.color="$ACCENT" icon.padding_right=2 \
       label="…" label.color="$TEXT" label.drawing=on ;;
