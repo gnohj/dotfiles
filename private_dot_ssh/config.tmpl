@@ -39,6 +39,10 @@ Host {{ .devbox_host }} {{ .devbox_host }}-* tailscale
   User gnohj
 {{- else }}
 
+# The work Mac's account is not gnohj, so to-desktop's relay would log in as a user that does not exist there.
+Host macbook-work
+  User jameshong
+
 # Bare tailnet peers dial through tailscale: the wifi's attlocal.net DNS also answers "macbook" with stale LAN addresses ssh times out on.
 Match host *,!*.* exec "tailscale ip -4 %h >/dev/null 2>&1"
   ProxyCommand tailscale nc %h %p
