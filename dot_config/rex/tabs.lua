@@ -12,7 +12,7 @@ local function switch_tab(ctx, view, window_id)
   local current = current_tab(ctx, view)
   if window_id == nil or window_id == current then return end
   if ctx.client_id ~= nil then
-    rex.client.queue("session.select", { session_id = ctx.session_id, window_id = window_id })
+    c.select_tab(ctx, window_id)
     return
   end
   c.fail(select(2, rex.session.focus_window{ window_id = window_id }))

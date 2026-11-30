@@ -273,13 +273,33 @@ function M.kept_popup(ctx, side, top, command, opts)
   refresh_window_px()
 end
 
+-- A queued select only resolves on this server, so another host's tab goes through the app's client there.
+function M.select_tab(ctx, window_id)
+  local args = { session_id = ctx.session_id, window_id = window_id }
+  if type(ctx.server) ~= "string" then
+    rex.client.queue("session.select", args)
+    return
+  end
+  local api = rex.server(ctx.server)
+  local me = rex.call("client.inspect", { client_id = ctx.client_id }) or api.call("client.inspect", { client_id = ctx.client_id })
+  me = me and me.client.info or {}
+  for _, cl in ipairs((api.call("client.list") or {}).clients or {}) do
+    local info = cl.info or {}
+    if info.kind == "app" and info.label == me.label and info.name == me.name and cl.connection_state == "connected" then
+      M.fail(select(2, api.call("client.perform", { client_id = cl.client_id, action = "session.select", args = args })))
+      return
+    end
+  end
+  error("No Rex app labelled " .. tostring(me.label) .. " is connected to " .. ctx.server, 0)
+end
+
 -- Rex drops a select sent before the app knows the tab; unfocused, a miss leaves the server on the shown tab.
 function M.new_tab(ctx, layout)
   local created, err = rex.session.new_window{ focus = ctx.client_id == nil, layout = layout }
   M.fail(err)
   if ctx.client_id ~= nil then
     rex.exec{ "sleep", "0.05" }
-    rex.client.queue("session.select", { session_id = ctx.session_id, window_id = created.window_id })
+    M.select_tab(ctx, created.window_id)
   end
   return created
 end
