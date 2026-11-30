@@ -27,16 +27,7 @@ local work = io.open(os.getenv("HOME") .. "/.config/work/env", "r")
 if work then
 	work:close()
 end
-groups.glyph("system", work and "" or settings.icons.text.apple, colors.accent, 1)
-if work then
-	local paint = "~/.config/sketchybar/items/widgets/iheart-glyph.sh"
-	sbar.set("widgets.group_glyph.system", { icon = { background = { drawing = true, image = { scale = 0.5 } } } })
-	sbar.exec(paint)
-	sbar.add("event", "theme_changed")
-	sbar.add("item", { drawing = false, updates = true }):subscribe("theme_changed", function()
-		sbar.exec(paint)
-	end)
-end
+groups.glyph("system", work and settings.icons.text.work or settings.icons.text.apple, colors.accent, 1)
 groups.edge("system", 12)
 groups.spacer()
 groups.edge("vps", 0)
