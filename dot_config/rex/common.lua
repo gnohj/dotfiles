@@ -284,6 +284,19 @@ function M.kept_popup(ctx, side, top, command, opts)
   refresh_window_px()
 end
 
+local function app_info(api, client_id)
+  local local_client = (rex.call("client.inspect", { client_id = client_id }) or {}).client
+  local client = local_client or (api.call("client.inspect", { client_id = client_id }) or {}).client
+  if client == nil then return {} end
+  if client.info ~= nil then return client.info end
+  local pid = client.principal and client.principal.pid
+  if pid == nil then return {} end
+  for _, cl in ipairs(((local_client and rex.call("client.list") or api.call("client.list")) or {}).clients or {}) do
+    if cl.info ~= nil and cl.info.kind == "app" and cl.principal ~= nil and cl.principal.pid == pid then return cl.info end
+  end
+  return {}
+end
+
 -- A queued select only resolves on this server, so another host's tab goes through the app's client there.
 function M.select_tab(ctx, window_id)
   local args = { session_id = ctx.session_id, window_id = window_id }
@@ -292,8 +305,7 @@ function M.select_tab(ctx, window_id)
     return
   end
   local api = rex.server(ctx.server)
-  local me = rex.call("client.inspect", { client_id = ctx.client_id }) or api.call("client.inspect", { client_id = ctx.client_id })
-  me = me and me.client.info or {}
+  local me = app_info(api, ctx.client_id)
   for _, cl in ipairs((api.call("client.list") or {}).clients or {}) do
     local info = cl.info or {}
     if info.kind == "app" and info.label == me.label and info.name == me.name and cl.connection_state == "connected" then

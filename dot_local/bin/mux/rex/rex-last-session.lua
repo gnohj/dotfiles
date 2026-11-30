@@ -21,7 +21,7 @@ for _, label in ipairs(rex.servers()) do table.insert(hosts, { api = rex.server(
 local me
 for _, host in ipairs(hosts) do
   local c = host.api.call("client.inspect", { client_id = rex.args.client })
-  if c ~= nil and c.client.info.kind == "app" then
+  if c ~= nil and c.client.info ~= nil and c.client.info.kind == "app" then
     me = c.client.info
     break
   end
