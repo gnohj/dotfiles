@@ -307,6 +307,7 @@ case "$verb" in
       rex_open "$url" || die "refusing box-local url: $url would open the workstation's loopback, not this box's server - no Rex app is attached to forward it (else LocalForward in the Mac's 'Host dev-box' block)"
     elif ! relay open ${bg_arg[@]+"${bg_arg[@]}"} "$url" && ! ship open "$url"; then
       # Nobody attached: park it on the workstation's clipboard, since a browser here would be headless.
+      [ -t 1 ] || die "no workstation reachable to open $url"
       osc_clip "$url"
       mux notify --title "🔗 to-desktop" "URL copied to your desktop - paste to open" 2>/dev/null ||
         printf 'copied to desktop clipboard: %s\n' "$url"
