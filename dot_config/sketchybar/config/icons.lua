@@ -290,7 +290,6 @@ local text <const> = {
 		plus = "",
 		loading = "",
 		apple = "",
-		work = "",
 		linux = "",
 		gear = "",
 		cpu = "",
