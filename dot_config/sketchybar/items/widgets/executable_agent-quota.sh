@@ -6,6 +6,7 @@ export PATH="/opt/homebrew/bin:$PATH"
 source "$HOME/.config/sketchybar/config/colors.sh"
 
 CACHE="$HOME/.logs/sketchybar/agent_quota.tsv"
+PAINT="$HOME/.config/sketchybar/items/widgets/agent-quota-icon.sh"
 mkdir -p "$(dirname "$CACHE")"
 
 # sketchybar runs from launchd with a minimal PATH, so fall back to the real binary rather than a mise shim.
@@ -105,7 +106,7 @@ fi
 if [ -z "$all" ]; then
   : >"$CACHE"
   [ "${AGENT_QUOTA_OUTPUT_ONLY:-}" = 1 ] && exit 0
-  sketchybar -m --set agent_quota icon.color="$GREY"
+  "$PAINT" "$GREY"
   exit 0
 fi
 
@@ -146,7 +147,7 @@ fi
 low=$(printf '%s\n' "$all" | awk -F'\t' '$3 ~ /^[0-9]+$/ { if (m == "" || $3 < m) m = $3 } END { print (m == "" ? -1 : m) }')
 
 if [ "$low" -lt 0 ]; then
-  sketchybar -m --set agent_quota icon.color="$GREY"
+  "$PAINT" "$GREY"
   exit 0
 fi
 
@@ -157,8 +158,10 @@ elif [ "$low" -le 35 ]; then
   COLOR="$ORANGE"
 elif [ "$low" -le 60 ]; then
   COLOR="$YELLOW"
+elif [ -r "$HOME/.config/work/env" ]; then
+  COLOR="$ACCENT"
 else
   COLOR="$TEXT"
 fi
 
-sketchybar -m --set agent_quota icon.color="$COLOR"
+"$PAINT" "$COLOR"
