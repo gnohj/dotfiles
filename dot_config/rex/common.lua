@@ -220,11 +220,22 @@ local function kept_key(window, label)
   return "kept-" .. label .. "-" .. window.window_id:gsub("[^%w]", "_")
 end
 
--- Hides a shown kept popup, found by label or as the layer holding the calling block; focus goes back only if the popup had it.
+local function has_other_visible_pane(window, layer)
+  for _, other in ipairs(window.layers or {}) do
+    if other.layer_id ~= layer.layer_id and other.state ~= "minimized" and other.blocks ~= nil and #other.blocks > 0 then return true end
+  end
+  return false
+end
+
+-- Hides a shown kept popup, found by label or as the layer holding the calling block; focus goes back only if the popup had it, and it is closed once the tab has no other pane, since Rex refuses to minimize the last one.
 function M.hide_kept_popup(ctx, label)
   local window = M.tab_of_block(M.windows(), ctx.block_id)
   local layer = kept_layer(window, label, ctx.block_id)
   if layer == nil or layer.state == "minimized" then return false end
+  if not has_other_visible_pane(window, layer) then
+    M.fail(select(2, rex.session.close_layer{ layer_id = layer.layer_id }))
+    return true
+  end
   local focused = window.focused_block_id == layer.blocks[1].block_id
   M.fail(select(2, rex.session.set_layer_state{ layer_id = layer.layer_id, state = "minimized" }))
   if focused then M.restore_popup_source(window) end
