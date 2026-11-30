@@ -168,6 +168,10 @@ function M.toggle(group)
 	end)
 end
 
+function M.start(group, mode)
+	groups[group].mode = mode
+end
+
 local spacers = 0
 function M.spacer(group)
 	spacers = spacers + 1

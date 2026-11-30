@@ -48,6 +48,9 @@ vps.disk()
 vps.memory()
 vps.cpu()
 groups.glyph("vps", settings.icons.text.linux, colors.accent)
+if os.getenv("HOME"):match("[^/]+$") ~= "gnohj" then
+	groups.start("vps", "none")
+end
 groups.edge("vps", 12)
 groups.spacer("push")
 groups.edge("push", 10)
