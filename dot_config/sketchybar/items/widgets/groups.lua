@@ -67,9 +67,12 @@ local GLYPH_GAP <const> = 6
 local GLYPH_PAD <const> = 6
 local UPTIME_GAP <const> = 8
 
+local NEXT_MODE <const> = { collapsed = "expanded", expanded = "none", none = "collapsed" }
+
 for _, group in pairs(groups) do
 	group.metrics = { table.unpack(group.members) }
 	group.edges = {}
+	group.mode = "collapsed"
 end
 
 local M = {}
@@ -156,8 +159,12 @@ function M.toggle(group)
 	sbar.add("event", event)
 	local listener = sbar.add("item", { drawing = false, updates = true })
 	listener:subscribe(event, function()
-		groups[group].expanded = not groups[group].expanded
-		apply(groups[group])
+		local target = groups[group]
+		target.mode = NEXT_MODE[target.mode]
+		if target.mode == "none" and not target.glyph then
+			target.mode = NEXT_MODE[target.mode]
+		end
+		apply(target)
 	end)
 end
 
@@ -270,15 +277,44 @@ local function trail(item)
 	return inner + item.geometry.padding_right
 end
 
+local function frame(group, left, rightmost)
+	local edge, closing = group.edges[#group.edges], group.edges[1]
+	if group.side == "left" then
+		edge, closing = closing, edge
+	end
+	set_changed(
+		edge.name,
+		"width",
+		(group.mode == "expanded" and not group.glyph) and edge.width
+			or math.max(-left.geometry.padding_left, INNER - left.geometry.padding_left - left.icon.padding_left)
+	)
+	set_changed(closing.name, "width", math.max(0, INNER - trail(rightmost)))
+end
+
 function apply(group)
-	local shown = group.core and slots(group) or { [(first_pending(group) or { name = group.metrics[1] }).name] = true }
+	local bare = group.mode == "none"
+	local shown = bare and {}
+		or group.core and slots(group)
+		or { [(first_pending(group) or { name = group.metrics[1] }).name] = true }
 	local first, last
 	for _, member in ipairs(group.metrics) do
-		local on = group.expanded or shown[member] or false
+		local on = not bare and (group.mode == "expanded" or shown[member] or false)
 		set_changed(member, "drawing", on and "on" or "off")
 		if on then
 			first, last = first or member, member
 		end
+	end
+	if group.uptime then
+		set_changed(group.uptime, "drawing", bare and "off" or "on")
+	end
+
+	if bare then
+		set_changed(group.glyph, "padding_right", 0)
+		local glyph = sbar.query(group.glyph)
+		if type(glyph) == "table" and glyph.icon and glyph.label then
+			frame(group, glyph, glyph)
+		end
+		return
 	end
 
 	local left = sbar.query(first or group.metrics[1])
@@ -294,17 +330,7 @@ function apply(group)
 		set_changed(group.glyph, "padding_right", GLYPH_GAP - left.geometry.padding_left - left.icon.padding_left)
 		left = sbar.query(group.glyph)
 	end
-	local edge, closing = group.edges[#group.edges], group.edges[1]
-	if group.side == "left" then
-		edge, closing = closing, edge
-	end
-	set_changed(
-		edge.name,
-		"width",
-		(group.expanded and not group.glyph) and edge.width
-			or math.max(-left.geometry.padding_left, INNER - left.geometry.padding_left - left.icon.padding_left)
-	)
-	set_changed(closing.name, "width", math.max(0, INNER - trail(rightmost)))
+	frame(group, left, rightmost)
 end
 
 function M.build()
