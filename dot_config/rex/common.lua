@@ -284,17 +284,28 @@ function M.kept_popup(ctx, side, top, command, opts)
   refresh_window_px()
 end
 
-local function app_info(api, client_id)
-  local local_client = (rex.call("client.inspect", { client_id = client_id }) or {}).client
-  local client = local_client or (api.call("client.inspect", { client_id = client_id }) or {}).client
-  if client == nil then return {} end
+local function find_app_info(clients, client_id)
+  local client
+  for _, cl in ipairs(clients) do
+    if cl.client_id == client_id then client = cl end
+  end
+  if client == nil then return nil end
   if client.info ~= nil then return client.info end
   local pid = client.principal and client.principal.pid
-  if pid == nil then return {} end
-  for _, cl in ipairs(((local_client and rex.call("client.list") or api.call("client.list")) or {}).clients or {}) do
+  for _, cl in ipairs(pid and clients or {}) do
     if cl.info ~= nil and cl.info.kind == "app" and cl.principal ~= nil and cl.principal.pid == pid then return cl.info end
   end
-  return {}
+end
+
+local function this_server_clients()
+  local r = rex.exec({ "/bin/sh", "-c", 'exec "${REX_BIN_DIR:+$REX_BIN_DIR/}rex" --autostart=false api call client.list' }, { env = M.REX_ENV })
+  local ok, decoded = pcall(rex.json.decode, r and r.stdout or "")
+  return ok and type(decoded) == "table" and decoded.clients or {}
+end
+
+-- In another host's session rex.call goes to that host, which never saw the pressing client, so this server is asked through its CLI.
+local function app_info(api, client_id)
+  return find_app_info(this_server_clients(), client_id) or find_app_info((api.call("client.list") or {}).clients or {}, client_id) or {}
 end
 
 -- A queued select only resolves on this server, so another host's tab goes through the app's client there.
