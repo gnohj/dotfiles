@@ -3,7 +3,8 @@ local settings = require("config.settings")
 local colors = require("config.colors")
 local dimens = require("config.dimens")
 
--- Private Internet Access exit-location indicator; vpn.sh sets the state and left-click opens the PIA app.
+-- VPN indicator: Cisco Secure Client session time on the work laptop, PIA exit location elsewhere; left-click opens the client.
+local work = os.getenv("USER") ~= "gnohj"
 local vpn = sbar.add("item", constants.items.VPN, {
 	position = "right",
 	padding_left = 0,
@@ -21,8 +22,8 @@ local vpn = sbar.add("item", constants.items.VPN, {
 		color = colors.text,
 		padding_left = 0,
 	},
-	script = "~/.config/sketchybar/items/widgets/vpn.sh",
-	click_script = "open -a 'Private Internet Access'",
+	script = work and "~/.config/sketchybar/items/widgets/vpn_cisco.sh" or "~/.config/sketchybar/items/widgets/vpn.sh",
+	click_script = work and "open -a 'Cisco Secure Client'" or "open -a 'Private Internet Access'",
 })
 
 vpn:subscribe({ "forced", "routine", "system_woke", "wifi_change" })
