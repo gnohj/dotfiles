@@ -1,12 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <circle cx="50" cy="50" r="50" fill="@FILL@"/>
-  <path fill="@MARK@" d="M50 86 L19 57 C7 46 10 25 29 22 C39 20.5 46 26 50 32 C54 26 61 20.5 71 22 C90 25 93 46 81 57 Z"/>
-  <g fill="none" stroke="@FILL@" stroke-width="6" stroke-linecap="round">
-    <path d="M38.5 39.5 A14 14 0 0 0 38.5 60.5"/>
-    <path d="M61.5 39.5 A14 14 0 0 1 61.5 60.5"/>
-    <path d="M30.5 32.5 A24 24 0 0 0 30.5 67.5"/>
-    <path d="M69.5 32.5 A24 24 0 0 1 69.5 67.5"/>
-  </g>
-  <circle cx="50" cy="47" r="6.5" fill="@FILL@"/>
-  <path fill="@FILL@" d="M41.5 90 L41.5 66 A8.5 8.5 0 0 1 58.5 66 L58.5 90 Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="6 18 88 70">
+  <mask id="cut">
+    <rect x="0" y="0" width="100" height="100" fill="#fff"/>
+    <g fill="none" stroke="#000" stroke-width="6" stroke-linecap="round">
+      <path d="M38.5 39.5 A14 14 0 0 0 38.5 60.5"/>
+      <path d="M61.5 39.5 A14 14 0 0 1 61.5 60.5"/>
+      <path d="M30.5 32.5 A24 24 0 0 0 30.5 67.5"/>
+      <path d="M69.5 32.5 A24 24 0 0 1 69.5 67.5"/>
+    </g>
+    <circle cx="50" cy="47" r="6.5" fill="#000"/>
+    <path fill="#000" d="M41.5 90 L41.5 66 A8.5 8.5 0 0 1 58.5 66 L58.5 90 Z"/>
+  </mask>
+  <path fill="@MARK@" mask="url(#cut)" d="M50 86 L19 57 C7 46 10 25 29 22 C39 20.5 46 26 50 32 C54 26 61 20.5 71 22 C90 25 93 46 81 57 Z"/>
 </svg>
