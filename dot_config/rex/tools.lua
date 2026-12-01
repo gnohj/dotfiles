@@ -255,7 +255,7 @@ function M.setup()
           if b.block_id ~= ctx.block_id then table.insert(blocks, b.block_id) end
         end
       end
-      local cmd = { "/bin/bash", "-c", '"$HOME/.local/bin/kb-fill" "$@" || { printf "\\nPress any key to close"; read -rsn1 _; }', "kb-fill" }
+      local cmd = { "/bin/bash", "-c", '"$HOME/.local/bin/kb-fill" "$@" || { printf "\\nPress any key to close"; read -rsn1 _; }; "${REX_BIN_DIR:+$REX_BIN_DIR/}rex" do -s "${REX_SESSION:-$REX_BLOCK}" -b "$REX_BLOCK" popup_return source="$1" >/dev/null 2>&1', "kb-fill" }
       for _, id in ipairs(blocks) do table.insert(cmd, id) end
       c.popup(ctx, 0.25, 0.3, cmd)
     end,
