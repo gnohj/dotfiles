@@ -220,6 +220,15 @@ function M.navigate(dir)
   end
 end
 
+function M.kb_passthrough(fallback)
+  return function(ctx, ev)
+    local fg = c.foreground(ctx.block_id)
+    if fg ~= nil and fg.name == "kb" then return false end
+    rex.client.queue("pane.send_key", { key = fallback })
+    return true
+  end
+end
+
 function M.setup()
   -- vim-rex-navigator calls this from nvim's edge split, so ctrl+h/j/k/l continues into Rex panes.
   rex.action{

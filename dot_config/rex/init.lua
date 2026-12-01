@@ -68,6 +68,13 @@ end
 
 rex.bind("ctrl+b", "last_pane")
 
+-- cmd+[ / cmd+] reach the terminal, so kb (and the keyboard's nav layer) get browser back/forward.
+rex.unbind("cmd+[", "pane.focus_previous")
+rex.unbind("cmd+]", "pane.focus_next")
+-- cmd+left/right: kb gets them as back/forward, every other program keeps Rex's line start/end.
+rex.bind("cmd+left", panes.kb_passthrough("ctrl+a"))
+rex.bind("cmd+right", panes.kb_passthrough("ctrl+e"))
+
 -- prefix+r: resize mode, h/j/k/l and arrows.
 rex.mode("resize", { exclusive = true })
 rex.bind(P .. "r", "client.mode.enter", { name = "resize" })
