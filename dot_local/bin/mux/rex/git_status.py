@@ -1,28 +1,12 @@
-"""Git status symbols and their cache for the session picker (rex-session-picker.sh).
+"""Git status symbols for the session picker's ctrl-s view, as (char, sgr) pairs so it can clip by display width without cutting an escape."""
 
-The picker answers "what is this repo's working tree doing?" for every row it lists. Its
-warm pass fills the cache lazily, so a freshly opened picker reads symbols from disk
-instead of running git per row.
-
-Status is carried as (char, sgr) pairs - one per rendered character - so the picker can
-clip by display width without cutting an escape sequence.
-
-Cache entry: {path: [unix_ts, sgr_string, display_width, has_real_changes]}.
-"""
-
-import fcntl
-import json
 import os
 import time
 import unicodedata
 
-# subprocess is imported inside status(): the picker's warm-cache render never shells out.
 
 RESET = "\033[0m"
 SYM_W = 28
-CACHE = os.path.join(
-    os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state")),
-    "rex-picker", "git-cache.json")
 
 # Codepoints so no literal glyph lives here.
 BEHIND, AHEAD = chr(0x1F447), chr(0x1F446)
@@ -123,13 +107,7 @@ def status(cwd, timeout=1.2):
 
 
 def git_pairs(cwd, roots_only=True):
-    """Symbol pairs for cwd; [] when it isn't worth asking.
-
-    roots_only skips the git subprocess for anything that isn't a checkout root -
-    only a root carries a ".git" entry (dir for a main repo, file for a worktree). The
-    picker uses it to stay fast over ~100 zoxide dirs, mostly nested subdirs; it passes
-    False for open sessions so one sitting deep inside a repo still reports.
-    """
+    """Symbol pairs for cwd, [] when not worth asking; roots_only skips paths without a .git entry, and open sessions pass False so a subdir still reports."""
     if not cwd:
         return []
     if roots_only and not os.path.exists(os.path.join(cwd, ".git")):
@@ -157,61 +135,3 @@ def clip_colored(pairs, w=SYM_W):
     out.append(RESET)
     return "".join(out), used
 
-
-def entry(pairs, ts=None, w=SYM_W):
-    """Symbol pairs -> one cache entry."""
-    scol, sw = clip_colored(pairs, w)
-    return [time.time() if ts is None else ts, scol, sw, bool(pairs)]
-
-
-def load():
-    try:
-        with open(CACHE) as f:
-            return json.load(f)
-    except Exception:
-        return {}
-
-
-def _save(cache):
-    tmp = CACHE + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(cache, f)
-    os.replace(tmp, CACHE)
-
-
-def drop(paths):
-    """Forget paths, so the next render recomputes them instead of showing stale symbols.
-
-    Used after the picker runs a git action on a row: rather than recompute here (which
-    would have to re-derive the roots_only rule and could disagree with build_list), the
-    entry is removed and build_list's own "missing" pass fills it back in.
-    """
-    try:
-        with open(CACHE + ".wlock", "a+") as lk:
-            fcntl.flock(lk, fcntl.LOCK_EX)
-            cache = load()
-            hits = [p for p in paths if cache.pop(p, None) is not None]
-            if hits:
-                _save(cache)
-    except Exception:
-        pass
-
-
-def update(entries, keep=None):
-    """Merge entries into the cache under a write lock, optionally pruning to keep.
-
-    Read-modify-write, so a warm pass and a git action's drop() can both write
-    without clobbering each other. Its own lock file, NOT the warm pass's dedupe lock:
-    a drop() must never look like a second warm and make one bail out.
-    """
-    try:
-        os.makedirs(os.path.dirname(CACHE), exist_ok=True)
-        with open(CACHE + ".wlock", "a+") as lk:
-            fcntl.flock(lk, fcntl.LOCK_EX)
-            cache = load()
-            cache.update(entries)
-            if keep is not None:
-                cache = {k: v for k, v in cache.items() if k in keep}
-            _save(cache)
-    except Exception:
-        pass

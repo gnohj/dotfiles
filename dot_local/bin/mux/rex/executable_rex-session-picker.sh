@@ -6,15 +6,15 @@
 #   enter   → focus an open workspace, else open the dir as a new session
 #             (rex-session-ctl layout -> session_open; attaches if already open)
 #   ctrl-d  → delete the highlighted item WITHOUT closing the picker: close a workspace group (⚡) or a zoxide dir (📁). 🔧 config is left alone (it lives in entries.toml); the list reloads in place.
-#   ctrl-f  → fast-forward the highlighted row's repo from its upstream, ctrl-p pushes it. These are lazygit's f and P: f is its fastForward(), so it is "pull --ff-only" where there is a work tree and a ref-only "fetch remote up:branch" on a bare-layout container, NOT a bare fetch. Works in the full list as well as the ctrl-g git view, and costs no search key since both are unbound in ghostty and fzf. Agent/tab rows act on their workspace's repo, so any row of a tree hits the same checkout.
-#   ctrl-g  → INSIDE the git view, open the highlighted row's repo in lazygit (a bare container opens the checkout holding its branch). From the full list it still toggles the git view on.
+#   ctrl-f  → fast-forward the highlighted row's repo from its upstream, ctrl-p pushes it. These are lazygit's f and P: f is its fastForward(), so it is "pull --ff-only" where there is a work tree and a ref-only "fetch remote up:branch" on a bare-layout container, NOT a bare fetch. Works in the full list as well as the ctrl-s git view, and costs no search key since both are unbound in ghostty and fzf. Agent/tab rows act on their workspace's repo, so any row of a tree hits the same checkout.
+#   ctrl-s  → INSIDE the git view, open the highlighted row's repo in lazygit (a bare container opens the checkout holding its branch). From the full list it toggles the git view on. Not ctrl-g: Rex binds that to its own lazygit popup and never lets it reach fzf.
 #   esc     → close the popup, from ANY view: the git filter and the ctrl-w worktree menu close outright rather than stepping back to the full list. ctrl-b does the same.
 #   ctrl-b  → abort
 #
 # Subcommands (used by fzf's reload/execute binds, not called directly):
 #   --list            print the merged rows ("<display>\t<kind>:<target>")
 #   --delete <target> delete one "<kind>:<target>"
-#   --git <act> <dir> run pull/push/lazygit against <dir>, then forget its cached git symbols so the rebuild recomputes them
+#   --git <act> <dir> run pull/push/lazygit against <dir>
 #   --view <rows> <view> <q> [--rebuild]   filter <rows> into <view>, print an fzf action
 set -uo pipefail
 
@@ -23,13 +23,6 @@ LAYOUT=("$ctl" layout)
 . "$HOME/.local/bin/mux/shared/mux-env.sh"
 export _ZO_DATA_DIR="${_ZO_DATA_DIR:-$HOME/.config/zshrc}"
 SELF="$HOME/.local/bin/mux/rex/rex-session-picker.sh"
-
-# Detaching the warm pass is not enough - its ~9 CPU-seconds land while you scroll the picker that spawned it; taskpolicy -b throttles CPU and I/O, nice is the Linux fallback.
-if command -v taskpolicy >/dev/null 2>&1; then
-  BG=(taskpolicy -b)
-else
-  BG=(nice -n 19)
-fi
 
 CACHE_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/rex-picker/rows"
 CACHE_STAMP="$CACHE_FILE.at"
@@ -61,11 +54,12 @@ build_list() {
   "$ctl" api snapshot >"$src/sn" 2>/dev/null &
   zoxide query -l >"$src/zo" 2>/dev/null &
   "$HOME/.local/bin/mux/rex/rex-session-aliases" >"$src/al" 2>/dev/null &
+  [ "${PICKER_GIT_ONLY:-0}" = 1 ] && "$HOME/.local/bin/dirty-repos" --paths >"$src/dr" 2>/dev/null &
   wait
   export gnohj_color02 gnohj_color04 gnohj_color05 gnohj_color11
   SRC="$src" \
   FG="${gnohj_color02:-}" DIM="${gnohj_color09:-}" ACCENT="${gnohj_color04:-}" \
-  WARM_NEEDED_FILE="$src/warm" HOME="$HOME" python3 -c '
+  HOME="$HOME" python3 -c '
 import os, json, re
 from functools import lru_cache
 
@@ -87,7 +81,7 @@ import sys as _sys
 _sys.dont_write_bytecode = True                                    # keep __pycache__ out of the scripts dir
 _sys.path.insert(0, os.path.expanduser("~/.local/bin/mux/rex"))
 import entries as cfgfile   # entries.toml parsing
-import git_status as gs     # git status symbols + their cache
+import git_status as gs     # git status symbols
 cfg_raw = cfgfile.read()
 
 # A rex_host entry is pinned to another host (as rex_label, else its name), so its local path never stands for it.
@@ -131,7 +125,7 @@ TAB = "\t"
 rows = []
 
 # ---- git columns -----------------------------------------------------------------
-# git_status.py renders each repo status as SGR and caches it.
+# git_status.py renders each repo status as SGR.
 #
 # Layout: ⚡ name+symbols │ path. Glyphs sit INLINE in the name column (name clips to NAME_W - sw - 1 so status stays visible); they are ambiguous-width, so a row measured wrong now shifts ITS path cell.
 NAME_W, PATH_W = 38, 40  # per-section clip thresholds (columns); NAME_W now holds name + inline symbols
@@ -164,7 +158,6 @@ def host_cell(host):
     mac = _sys.platform == "darwin" if not host else "mac" in host.lower()
     return dpad("\uf179" if mac else "\uf17c", 2) + " "
 
-import time
 SEP = "❯"
 
 # Representative cwd per open workspace (from its panes); the same walk picks up the focused ids.
@@ -298,56 +291,75 @@ for e in cfg_entries:
     # The target IS the identity: a path repeats across twins, so config rows key on Name and only zoxide rows stay path-keyed.
     entries.append((kind, icon, name, p, ("cfg:" + ent) if ent else (kind + ":" + p), False, ent, "", ""))
 
-now = time.time()
-cache = gs.load()
-paths = [en[3] for en in entries if en[3]]
-listed = set(paths)
-# A vanished path also needs the warm pass: the sysinfo sync count reads every cache entry, listed or not.
-if os.environ.get("WARM") != "1" and (any(p not in cache for p in paths) or any(k not in listed for k in cache)):
-    try: open(os.environ["WARM_NEEDED_FILE"], "w").close()
+def repo_root(p):
+    d = p
+    while d and d != "/":
+        if os.path.exists(os.path.join(d, ".git")): return d
+        d = os.path.dirname(d)
+    return ""
+
+# What the git view watches: active rows count from anywhere inside a checkout, the rest only at its root.
+def watched(p, active):
+    if not p: return False
+    return bool(repo_root(p)) if active else os.path.exists(os.path.join(p, ".git"))
+
+def load_ignored():
+    pats = []
+    try:
+        with open(os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config"), "dirty-repos-ignore.txt")) as fh:
+            for line in fh:
+                line = line.strip()
+                if line and not line.startswith("#"): pats.append(os.path.expanduser(line))
     except Exception: pass
+    return pats
 
-def compute(p):
-    return p, gs.entry(gs.git_pairs(p, roots_only=p not in active_paths), now)
+from fnmatch import fnmatchcase
+def ignored(p, pats):
+    return any(fnmatchcase(p, g) or fnmatchcase(p, g + "/*") for g in pats)
 
-if os.environ.get("WARM") == "1":
-    todo = [p for p in dict.fromkeys(paths) if p not in cache][:12]
-    gs.update(dict(map(compute, todo)), keep=listed)    # merge under the write lock; prune vanished paths
-    raise SystemExit(0)
-
+# The git view also covers every repo dirty-repos watches, so a dirty checkout shows here even when no picker row points at it.
+GIT_ONLY = os.environ.get("PICKER_GIT_ONLY") == "1"
 sym = {}
-for p in paths:
-    hit = cache.get(p)
-    if hit: sym[p] = (hit[1], hit[2], hit[3] if len(hit) > 3 else False)
+if GIT_ONLY:
+    skip = load_ignored()
+    entries = [en for en in entries if not (en[3] and ignored(repo_root(en[3]) if en[5] else en[3], skip))]
+    try:
+        with open(os.path.join(os.environ["SRC"], "dr")) as fh:
+            scanned = [line.rstrip("\n") for line in fh if line.strip()]
+    except Exception: scanned = []
+    covered = set()
+    for en in entries:
+        if not en[3]: continue
+        r = repo_root(en[3]) if en[5] else en[3]
+        covered.update((en[3], real(en[3]), r, real(r)))
+    for p in scanned:
+        if p in covered or real(p) in covered: continue
+        covered.add(p)
+        entries.append(("zox", "📁", derive_name(p, True), p, "zox:" + p, False, "", "", ""))
+    roots_only = {}
+    for en in entries:
+        if watched(en[3], en[5]): roots_only[en[3]] = roots_only.get(en[3], True) and not en[5]
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(12) as pool:
+        for p, pairs in zip(roots_only, pool.map(lambda p: gs.git_pairs(p, roots_only=roots_only[p]), roots_only)):
+            scol, sw = gs.clip_colored(pairs)
+            sym[p] = (scol, sw, bool(pairs))
 
-# Sort: active, repos with git activity (working tree plus ahead/behind), entries.toml config, rest — fzf tiebreaks on this input index.
+# Sort: active, entries.toml config, rest - fzf tiebreaks on this input index.
 # NOTE: this python block is inside a single-quoted bash string, so an apostrophe here ends it - keep comments apostrophe-free.
 def prio(ie):
     i, en = ie
     if en[5]: return (0, i)                                     # active
-    if sym.get(en[3], ("", 0, False))[2]: return (1, i)         # dirty / unpushed / unpulled
-    if en[0] == "cfg": return (2, i)                            # curated entries.toml entries
-    return (3, i)
+    if en[0] == "cfg": return (1, i)                            # curated entries.toml entries
+    return (2, i)
 
 # Render: <emoji> name ❯ path ❯ symbols — one emoji per row (label glyph else kind icon), DISPLAY-width padded so columns align.
 sep = "%s%s%s" % (dim, SEP, RESET)
 ICON_W = 2   # one emoji, 2 display columns
 
-# What the git view watches, mirroring compute(): active rows count from anywhere inside a checkout, the rest only at its root.
-def in_repo(p):
-    d = p
-    while d and d != "/":
-        if os.path.exists(os.path.join(d, ".git")): return True
-        d = os.path.dirname(d)
-    return False
-
-def watched(p, active):
-    if not p: return False
-    return in_repo(p) if active else os.path.exists(os.path.join(p, ".git"))
-
-# ctrl-g filters HERE rather than in fzf so --view matching, the cursor file and the target dispatch all keep working on a smaller ROWS file.
+# ctrl-s filters HERE rather than in fzf so --view matching, the cursor file and the target dispatch all keep working on a smaller ROWS file.
 ordered = [en for _, en in sorted(enumerate(entries), key=prio)]
-if os.environ.get("PICKER_GIT_ONLY") == "1":
+if GIT_ONLY:
     dirty = [en for en in ordered if sym.get(en[3], ("", 0, False))[2]]
     # Nothing dirty lists every repo watched instead of a blank screen; the count rides CLEAN_FILE out to the header.
     ordered = dirty if dirty else [en for en in ordered if watched(en[3], en[5])]
@@ -363,7 +375,7 @@ divider_at = next((i for i, en in enumerate(ordered) if not en[5]), -1) if order
 for n, (kind, icon, label, path0, target, active, ent, shown, host) in enumerate(ordered):
     if n == divider_at:
         rows.append(TAB + dim + "─" * ROW_W + RESET + TAB + TAB + "sep:")
-    scol, sw = sym.get(path0, ("", 0, False))[:2]
+    scol, sw = sym.get(path0, ("", 0, False))[:2] if GIT_ONLY else ("", 0)
     deco, name = split_label(label)
     # Name lookup first, so twins show their own chip instead of whichever the shared path last wrote.
     al = (alias_by_name.get(ent) if ent else "") or alias_by_path.get(path0, "")
@@ -402,7 +414,6 @@ if fpath:
     with open(fpath, "w") as fh:
         fh.write("%d\n" % next((at[t] for t in want if t in at), 1))
 '
-  [ -z "${WARM:-}" ] && [ -f "$src/warm" ] && ( "${BG[@]}" "$SELF" --warm >/dev/null 2>&1 & )
   rm -rf "$src"
 }
 
@@ -412,26 +423,6 @@ case "${1:-}" in
     [ -f "$HOME/.config/colorscheme/palette.sh" ] &&
       source "$HOME/.config/colorscheme/palette.sh"
     build_list
-    exit 0
-    ;;
-  --warm)
-    exec python3 -c '
-import fcntl, os, sys
-path, script = sys.argv[1:]
-os.makedirs(os.path.dirname(path), exist_ok=True)
-fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
-try: fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-except OSError: raise SystemExit(0)
-os.set_inheritable(fd, True)
-os.execv(script, [script, "--warm-locked"])
-' "${XDG_STATE_HOME:-$HOME/.local/state}/rex-picker/git-cache.json.lock" "$SELF"
-    ;;
-  --warm-locked)
-    [ -f "$HOME/.config/colorscheme/palette.sh" ] &&
-      source "$HOME/.config/colorscheme/palette.sh"
-    sleep 10
-    export WARM=1
-    build_list >/dev/null 2>&1
     exit 0
     ;;
   --view)
@@ -622,16 +613,9 @@ END {
       *) echo "unknown git action: $ACTION"; rc=1 ;;
     esac
 
-    # Forgetting beats recomputing here: the caller's --rebuild refills it under build_list's own roots_only rule.
-    python3 -c '
-import sys, os
-sys.dont_write_bytecode = True
-sys.path.insert(0, os.path.expanduser("~/.local/bin/mux/rex"))
-import git_status
-git_status.drop(sys.argv[1:])
-' "$GPATH" "$ROOT" 2>/dev/null
-
     [ "$rc" = 0 ] || pause
+    # fzf leaves its alternate screen to run this, so the output would resurface whenever fzf next exits.
+    printf '\033[H\033[2J'
     exit 0
     ;;
   --delete)
@@ -673,7 +657,7 @@ command -v python3 >/dev/null 2>&1 || { echo "python3 required"; sleep 1; exit 0
 # Built ONCE per open; --view re-reads this instead of re-querying Rex and git. Per-PID so two open pickers cannot collide.
 ROWS_FILE="${TMPDIR:-/tmp}/rex-picker-rows.$$"
 VIEW_FILE="${TMPDIR:-/tmp}/rex-picker-view.$$"
-# Set only for the interactive open, so --list/--warm/--rebuild skip the cursor lookup.
+# Set only for the interactive open, so --list/--rebuild skip the cursor lookup.
 export FOCUS_FILE="${TMPDIR:-/tmp}/rex-picker-pos.$$"
 # The watched-repo count when the git view found nothing dirty; the header reads it.
 export CLEAN_FILE="${TMPDIR:-/tmp}/rex-picker-clean.$$"
@@ -699,8 +683,8 @@ focus_target() {
   esac
 }
 
-# Looped so ctrl-g can re-enter with a different view, and so the picker comes back after lazygit exits. esc no longer returns here from a sub-menu: it closes the popup from wherever you are.
-# GIT_ONLY rides the same loop: ctrl-g flips it and re-enters, so the filter is a rebuild rather than an fzf-side query.
+# Looped so ctrl-s can re-enter with a different view, and so the picker comes back after lazygit exits. esc no longer returns here from a sub-menu: it closes the popup from wherever you are.
+# GIT_ONLY rides the same loop: ctrl-s flips it and re-enters, so the filter is a rebuild rather than an fzf-side query.
 GIT_ONLY=0
 while true; do
   # Exported, not a prefix assignment: ctrl-d's --rebuild re-runs build_list in a CHILD $SELF.
@@ -710,6 +694,8 @@ while true; do
     cp -f "$CACHE_FILE" "$ROWS_FILE"
     CACHED=1
   else
+    printf '\033[H\033[2J'
+    [ "$GIT_ONLY" = 0 ] || printf '\n  \033[2m󰊢 checking repos…\033[0m'
     build_list >"$ROWS_FILE"
     [ "$GIT_ONLY" = 1 ] || save_cache "$ROWS_FILE"
   fi
@@ -719,7 +705,7 @@ while true; do
   if [ "$GIT_ONLY" = 1 ]; then
     PROMPT='󰊢 '
     # The keys work in the full list too, but this is the view they are FOR, so only it spends a header line on them.
-    HINT='ctrl-f pull · ctrl-p push · ctrl-g lazygit · esc close'
+    HINT='ctrl-f pull · ctrl-p push · ctrl-s lazygit · esc close'
     CLEAN=""
     [ ! -r "$CLEAN_FILE" ] || CLEAN=$(<"$CLEAN_FILE")
     if [ -n "$CLEAN" ] && [ "$CLEAN" != 0 ]; then
@@ -756,6 +742,8 @@ while true; do
   [ "$GIT_ONLY" = 0 ] || REFRESH_ACTION="transform(\"$SELF\" --view \"$ROWS_FILE\" \"$VIEW_FILE\" {q} --rebuild)"
   # --disabled hands matching to $SELF --view so a hit can bring its ancestors; the trade is losing fzf's match highlighting.
   # --no-sort keeps build_list's ⚡/🔧 grouping under every query; tiebreak=index could not, since index only breaks SCORE ties.
+  # The kept popup keeps this main screen across restarts and shows it whenever fzf exits, so it is left blank.
+  printf '\033[H\033[2J'
   OUT=$(fzf <"$ROWS_FILE" \
     --with-shell '/bin/bash -c' \
     --no-border --ansi --layout=reverse --list-border --no-sort \
@@ -763,7 +751,7 @@ while true; do
     --input-border ${HEADER_ARGS[@]+"${HEADER_ARGS[@]}"} \
     --delimiter='\t' --with-nth=2 --nth=1 \
     --disabled \
-    --expect=ctrl-w,ctrl-g \
+    --expect=ctrl-w,ctrl-s \
     --sync --listen \
     --bind "start:$START_ACTION" \
     --bind "load:$LOAD_ACTION" \
@@ -784,8 +772,8 @@ while true; do
     SELECTED="${SELECTED%%$'\n'*}"
   fi
 
-  # ctrl-g means "git" in both views: turn the git filter on from the full list, open the row's lazygit once already in it.
-  if [ "$KEY" = "ctrl-g" ]; then
+  # ctrl-s means "git status" in both views: turn the git filter on from the full list, open the row's lazygit once already in it.
+  if [ "$KEY" = "ctrl-s" ]; then
     # Deliberately one-way: the git view is now a leaf, left by acting on a row or by esc closing the popup.
     if [ "$GIT_ONLY" = 1 ] && [ -n "$SELECTED" ]; then
       LGPATH=$(printf '%s' "$SELECTED" | cut -f3)
