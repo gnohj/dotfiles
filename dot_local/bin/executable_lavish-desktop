@@ -115,8 +115,20 @@ open_locally() {
   esac
 }
 
+# A review started from the Library in kb leaves kb-origin (that Mac's Tailscale name) beside its page, so it opens as a bridge kb tab there.
+open_in_kb() {
+  local origin host library="$HOME/Developer/agents/shared/skills/lavish-library/library.py"
+  origin="$(dirname "$file")/kb-origin"
+  [ -r "$origin" ] && [ -f "$library" ] || return 1
+  host=$(head -n1 "$origin")
+  [[ "$host" =~ ^[a-z0-9-]+$ ]] || return 1
+  python3 "$library" open-kb "$1" "$host" >/dev/null 2>&1
+}
+
 # No reachable screen is a valid outcome: hand back a url rather than failing the review.
 if [ "$mode" = print ] || [ "${LAVISH_DESKTOP_OPEN:-1}" = 0 ] || [ "$session_status" = connected ]; then
+  :
+elif open_in_kb "$url"; then
   :
 elif [ -x "$HOME/.local/bin/to-desktop" ] && "$HOME/.local/bin/to-desktop" open "$url" >/dev/null 2>&1; then
   :
