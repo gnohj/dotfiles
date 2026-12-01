@@ -244,6 +244,11 @@ local function kept_block(name)
   end
 end
 
+local function still_runs(block_id, command)
+  local p = rex.block.call(M.TERM, "process", { block_id = block_id })
+  return p == nil or p.child == nil or p.child.argv0 == command[1]
+end
+
 local function has_other_visible_pane(window, layer)
   for _, other in ipairs(window.layers or {}) do
     if other.layer_id ~= layer.layer_id and other.state ~= "minimized" and other.blocks ~= nil and #other.blocks > 0 then return true end
@@ -294,6 +299,10 @@ function M.kept_popup(ctx, side, top, command, opts)
   M.write_state(popup_key(window), ctx.block_id)
   local name = kept_key(ctx, opts.label, opts.key)
   local kept = kept_block(name)
+  if kept ~= nil and not still_runs(kept.block_id, command) then
+    rex.call("block.close", { session_id = ctx.session_id, block_id = kept.block_id })
+    kept = nil
+  end
   local bounds, size = popup_bounds(window, ctx.block_id, side, top)
   if kept ~= nil then
     -- A detached block can only come back through a split, so it takes 1% of the pane before floating.
