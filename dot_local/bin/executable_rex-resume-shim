@@ -1,5 +1,5 @@
 #!/bin/sh
-# Symlinked as an app's name in ~/.local/bin: a bare launch, or one with only --name NAME, reports itself to Rex's program resume, then runs the real binary later on PATH.
+# Symlinked as an app's name in ~/.local/bin: a bare launch, or one with only --name NAME, reports itself to Rex's program resume, then runs the real binary later on PATH; kb reports every page it opens.
 name=$(basename "$0")
 self=$(cd "$(dirname "$0")" && pwd -P)
 real=
@@ -19,12 +19,57 @@ if [ "$name" = kb ]; then
     case " $* " in *" --headless "*) ;; *) browse=1 ;; esac ;;
   esac
 fi
+# Rex resumes a kb as `kb --resume <pane uuid>`, and that pane's state file holds its flags, page and main choice; kb-tab-title keeps the page current.
+state=${XDG_STATE_HOME:-$HOME/.local/state}/kb-resume
+if [ -n "$browse" ] && [ "$#" -eq 2 ] && [ "$1" = --resume ]; then
+  file=$state/$2
+  set --
+  if [ -r "$file" ]; then
+    page=
+    while IFS= read -r line; do
+      case "$line" in
+        no_main=1) KB_NO_MAIN=1 ;;
+        page=*) page=${line#page=} ;;
+        arg=*) set -- "$@" "${line#arg=}" ;;
+      esac
+    done <"$file"
+    [ -z "$page" ] || set -- "$@" "$page"
+    touch "$file"
+  fi
+fi
 if [ -n "$browse" ] && [ -z "${KB_NO_MAIN:-}" ]; then
   case " $* " in *" --name "*|*" --name="*) ;; *)
     "$real" list 2>/dev/null | awk -F'\t' '$1 == "main" { found = 1 } END { exit !found }' || set -- --name main "$@" ;;
   esac
 fi
-if [ "$#" -eq 0 ] || { [ "$#" -eq 2 ] && [ "$1" = "--name" ]; }; then
+save_kb() {
+  umask 077
+  mkdir -p "$state" || return
+  find "$state" -type f -mtime +30 -delete 2>/dev/null
+  tmp=$(mktemp "$state/.$1.XXXXXX") || return
+  file=$state/$1
+  shift
+  {
+    named=
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --name | --scale)
+          [ "$1" = --name ] && named=1
+          printf 'arg=%s\n' "$1"
+          [ "$#" -gt 1 ] && { shift; printf 'arg=%s\n' "$1"; } ;;
+        --name=*) named=1; printf 'arg=%s\n' "$1" ;;
+        -*) printf 'arg=%s\n' "$1" ;;
+        *) printf 'page=%s\n' "$1" ;;
+      esac
+      shift
+    done
+    [ -n "$named" ] || echo no_main=1
+  } >"$tmp" && mv "$tmp" "$file"
+}
+if [ -n "$browse" ] && [ -n "${OSC7577_TOKEN:-}" ] && [ -n "${REX_BLOCK:-}" ]; then
+  id=${REX_BLOCK#block:}
+  save_kb "$id" "$@" && "$self/rex-resume-report" "$$" kb --resume "$id" </dev/null >/dev/null 2>&1 &
+elif [ -z "$browse" ] && { [ "$#" -eq 0 ] || { [ "$#" -eq 2 ] && [ "$1" = "--name" ]; }; }; then
   "$self/rex-resume-report" "$$" "$name" "$@" </dev/null >/dev/null 2>&1 &
 fi
 if [ -n "$browse" ]; then
