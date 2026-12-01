@@ -372,11 +372,16 @@ for n, (kind, icon, label, path0, target, active, ent, shown, host) in enumerate
     icol = accent if active else dim
     ncol = (BOLD + fg) if active else fg
     ic = "%s%s%s" % (icol, dpad(deco or icon, ICON_W), RESET)
+    tip = ""
+    if kind == "tab":
+        last = n + 1 >= len(ordered) or ordered[n + 1][0] != "tab"
+        ic = "%s%s%s" % (dim, dpad("└─" if last else "├─", ICON_W), RESET)
+        tip = (deco + " ") if deco else ""
     # Symbols and the alias chip claim their width first; the name clips into what is left so neither is cut.
-    budget = NAME_W - (sw + 1 if sw else 0) - cw
+    budget = NAME_W - (sw + 1 if sw else 0) - cw - dwidth(tip)
     lab = dclip(name, max(budget, 1))
-    used = dwidth(lab) + (sw + 1 if sw else 0) + cw
-    nm = "%s%s%s%s%s%s" % ((accent + chip + RESET + " ") if chip else "", ncol, lab, RESET,
+    used = dwidth(tip) + dwidth(lab) + (sw + 1 if sw else 0) + cw
+    nm = "%s%s%s%s%s%s%s" % ((accent + chip + RESET + " ") if chip else "", tip, ncol, lab, RESET,
                           (" " + scol) if sw else "", " " * max(NAME_W - used, 0))
     pth = "%s%s%s" % (dim, dpad(dclip(shown or short(path0), PATH_W, left=True), PATH_W), RESET)
     # Field 1 (plain name) is what --view matches against, so queries never hit the path column. Field 3 is the raw path ctrl-f/ctrl-p act on; the target stays LAST so fzf {-1} and the awk $NF still find it.
