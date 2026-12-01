@@ -347,7 +347,8 @@ def gather(win):
         activity = []
     for x in activity:
         if isinstance(x, dict) and win["from"] <= int(x.get("at") or 0) <= win["to"] + DAY:
-            what = f"commented: {str(x.get('text', ''))[:200]}" if x.get("kind") == "comment" else f"moved it {x.get('text', '')}"
+            what = {"comment": f"commented: {str(x.get('text', ''))[:200]}",
+                    "description": f"mentioned me in the description: {str(x.get('text', ''))[:200]}"}.get(x.get("kind"), f"moved it {x.get('text', '')}")
             replies.append(f"{x.get('key')} ({str(x.get('summary', ''))[:80]}) - {x.get('who')} {what}")
     return {"commits": commits[:80], "prs": prs, "logs": logs[:40], "slack": slack_done[:20], "jira": replies[:20]}
 

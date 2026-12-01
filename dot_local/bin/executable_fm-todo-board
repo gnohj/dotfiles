@@ -1035,7 +1035,7 @@ def jira_items(out):
         if not str(x.get("url", "")).startswith("https://"):
             continue
         key, who = outside(str(x.get("key", ""))), outside(str(x.get("who", "")))
-        verb = "commented on" if x.get("kind") == "comment" else "moved"
+        verb = {"comment": "commented on", "description": "mentioned you in"}.get(x.get("kind"), "moved")
         out["new"].append(new_item(
             title=f"{who} {verb} {key}", badge="{{jira:blue}}", qid=f"jira:{x.get('id')}", key=key,
             refs=[ticket_link(key)] + ([tint(outside(str(x.get("summary", ""))))] if x.get("summary") else []),
