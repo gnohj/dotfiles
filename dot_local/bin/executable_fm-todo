@@ -9,6 +9,7 @@ RAW_FILE=$STATE_DIR/$LIST.status
 TASKS_FILE=$STATE_DIR/$LIST.tasks
 ANCHOR_FILE=$STATE_DIR/$LIST.anchor
 NUDGE_FILE=$STATE_DIR/$LIST.nudged
+FORCE_FILE=$STATE_DIR/$LIST.forcing
 REXPAD=rexpad
 RATIO=20
 TABS_DIR=$STATE_DIR/$LIST.tabs
@@ -160,7 +161,7 @@ crew_states() {
 
 # Lines like "🟡 3. **web** - text"; "> " lines become details. fm-todo-board does the layout.
 to_checklist() {
-  LAVISH=$(lavish_index) TASKS=${TASKS:-$(task_kinds; fm_mate_row)} FM_TODO_STAMPS="$STATE_DIR/$LIST.stamps.json" "$HOME/.local/bin/fm-todo-board" --tabs-dir "$TABS_DIR"
+  LAVISH=$(lavish_index) TASKS=${TASKS:-$(task_kinds; fm_mate_row)} FM_TODO_STAMPS="$STATE_DIR/$LIST.stamps.json" FM_TODO_FORCING="$FORCE_FILE" "$HOME/.local/bin/fm-todo-board" --tabs-dir "$TABS_DIR"
 }
 
 set_tabs() {
@@ -224,12 +225,13 @@ nudge_status() {
 }
 
 refresh() {
+  local force=${1:-}
   hunk_refresh
   pr_lease_sweep
   viewer_open || return 0
   local list tasks
   # Worktree change counts and new tasks come from task_kinds; rerun it when firstmate hasn't posted a status for 5 minutes.
-  if [ -z "$(find "$TASKS_FILE" -mmin -5 2>/dev/null)" ] && remotes_reachable; then
+  if { [ -n "$force" ] || [ -z "$(find "$TASKS_FILE" -mmin -5 2>/dev/null)" ]; } && remotes_reachable; then
     tasks=$(task_kinds; fm_mate_row)
     [ -n "$tasks" ] && printf '%s\n' "$tasks" >"$TASKS_FILE"
   fi
@@ -238,6 +240,25 @@ refresh() {
   [ -n "$list" ] && printf '%s\n' "$list" | "$REXPAD" --list "$LIST" set >/dev/null
   set_tabs
   nudge_status
+}
+
+library_post() {
+  local port=${LAVISH_LIBRARY_PORT:-4390} token
+  token=$(cat "$LIBRARY/session-token" 2>/dev/null) || return 1
+  printf 'Authorization: Bearer %s\n' "$token" | curl -fsS -m 120 -X POST -H "Host: localhost:$port" -H "Origin: http://localhost:$port" -H @- -H 'Content-Type: application/json' -d '{}' "http://127.0.0.1:$port$1" >/dev/null
+}
+
+# The footer's S key: the board shows refreshing, the Library refetches your PRs, tickets and review queue, then the crew is re-read.
+force_refresh() {
+  viewer_open || return 0
+  mkdir -p "$STATE_DIR"
+  touch "$FORCE_FILE"
+  trap 'rm -f "$FORCE_FILE"' EXIT
+  refresh
+  library_post /api/refresh-queue || true
+  library_post /api/refresh || true
+  rm -f "$FORCE_FILE"
+  refresh force
 }
 
 fm_pane() {
@@ -642,6 +663,7 @@ case "$cmd" in
   hide) hide ;;
   status) status ;;
   refresh) refresh ;;
+  force-refresh) force_refresh ;;
   print) "$REXPAD" --list "$LIST" get ;;
-  *) echo "usage: fm-todo [show|hide|print|refresh|send TEXT|diff REPO NUMBER [TICKET]|pane|edit|wtdiff TASK] [-b SESSION BLOCK] | fm-todo status < block" >&2; exit 2 ;;
+  *) echo "usage: fm-todo [show|hide|print|refresh|force-refresh|send TEXT|diff REPO NUMBER [TICKET]|pane|edit|wtdiff TASK] [-b SESSION BLOCK] | fm-todo status < block" >&2; exit 2 ;;
 esac

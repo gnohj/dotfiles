@@ -150,6 +150,10 @@ def run(path, q):
         inbox("slack-act", q["op"], q["link"])
     elif path == "slack/check":
         inbox("slack", "--force", background=True)
+    elif path == "refresh":
+        subprocess.Popen([os.path.expanduser("~/.local/bin/fm-todo"), "force-refresh"], stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+        return
     elif path == "retire":
         fm_todo_ask.send(f"Captain: the Todo pane shows {q['home']} task {q['slug']} idle with a clean worktree and its work merged, "
                          "closed or no longer on your status. Retire it if nothing is unpushed and no open PR still needs it, "

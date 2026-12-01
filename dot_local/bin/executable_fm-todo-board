@@ -1062,6 +1062,17 @@ def bar(badge_, title, right=(), meta="", below=(), details=()):
     return rows + [f"  > {defuse(d)}" for d in details]
 
 
+def refresh_bar():
+    """When the board last redrew, on top of the foot stack; S refetches GitHub, Jira and the crew now."""
+    now = int(datetime.now().timestamp())
+    try:
+        forcing = now - os.path.getmtime(os.environ.get("FM_TODO_FORCING", "")) < 180
+    except OSError:
+        forcing = False
+    title = "refreshing…" if forcing else f"refreshed {datetime.fromtimestamp(now).strftime('%H:%M')} · {{ago:{now}}}"
+    return ["\n# {pin:bottom}", *bar("{{board:cyan}}", title, [link("{{S:blue}}", act("refresh"), "[S]")])]
+
+
 def slack_bar():
     """The Slack sweep's state, pinned at the foot over the review and standup bars."""
     sl = inbox_state("slack.json")
@@ -1180,7 +1191,7 @@ def board_tab(raw, b):
         lines.append(f"\n# {title} · {len(items)} {{{color}}}" + (" {folded}" if name == "done" else ""))
         for it in items:
             lines += item_lines(it, b, name, ages.get(id(it), 0))
-    return inbox + slack_bar() + review_ask_bar(b) + standup_bar(), work
+    return inbox + refresh_bar() + slack_bar() + review_ask_bar(b) + standup_bar(), work
 
 
 CATEGORY_ORDER = {"new": 0, "indeterminate": 1, "done": 2}
