@@ -91,7 +91,8 @@ function M.setup()
     category = "Tools",
     run = function(ctx, args)
       if c.forward(ctx, "lazygit_close") then return end
-      if not c.close_kept_popup(ctx, "lazygit") then toast(ctx.block_id, "No lazygit in this tab") end
+      local root = repo_root(c.block_cwd(ctx.block_id))
+      if not c.close_kept_popup(ctx, "lazygit", root) then toast(ctx.block_id, "No lazygit for this repo") end
     end,
   }
 

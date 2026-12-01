@@ -216,8 +216,16 @@ local function kept_layer(window, label, block_id)
   end
 end
 
-local function kept_key(window, label)
-  return "kept-" .. label .. "-" .. window.window_id:gsub("[^%w]", "_")
+-- A hidden kept popup is a detached block, held per session and key, so a tab closes with its last pane and any tab reopens the one for its key.
+local function kept_key(ctx, label, key)
+  return (("kept-%s-%s-%s"):format(label, ctx.session_id, key):gsub("[^%w%-]", "_"))
+end
+
+local function kept_block(name)
+  local id = M.read_state(name)
+  for _, b in ipairs(id and (rex.session.list_blocks{} or {}).blocks or {}) do
+    if b.block_id == id then return b end
+  end
 end
 
 local function has_other_visible_pane(window, layer)
@@ -227,33 +235,38 @@ local function has_other_visible_pane(window, layer)
   return false
 end
 
--- Hides a shown kept popup, found by label or as the layer holding the calling block; focus goes back only if the popup had it, and it is closed once the tab has no other pane, since Rex refuses to minimize the last one.
+-- Hides a shown kept popup, found by label or as the layer holding the calling block; focus goes back only if the popup had it, and it is closed once the tab has no other pane, since detaching the last one would close the tab.
 function M.hide_kept_popup(ctx, label)
   local window = M.tab_of_block(M.windows(), ctx.block_id)
   local layer = kept_layer(window, label, ctx.block_id)
-  if layer == nil or layer.state == "minimized" then return false end
+  if layer == nil then return false end
   if not has_other_visible_pane(window, layer) then
     M.fail(select(2, rex.session.close_layer{ layer_id = layer.layer_id }))
     return true
   end
   local focused = window.focused_block_id == layer.blocks[1].block_id
-  M.fail(select(2, rex.session.set_layer_state{ layer_id = layer.layer_id, state = "minimized" }))
+  M.fail(select(2, rex.session.detach_block{ block_id = layer.blocks[1].block_id }))
   if focused then M.restore_popup_source(window) end
   return true
 end
 
--- Ends a kept popup and its program, shown or hidden.
-function M.close_kept_popup(ctx, label)
+-- Ends a kept popup and its program: the one shown in this tab, else the hidden one for key.
+function M.close_kept_popup(ctx, label, key)
   local window = M.tab_of_block(M.windows(), ctx.block_id)
   local layer = kept_layer(window, label)
-  if layer == nil then return false end
-  local focused = window.focused_block_id == layer.blocks[1].block_id
-  M.fail(select(2, rex.session.close_layer{ layer_id = layer.layer_id }))
-  if focused then M.restore_popup_source(window) end
+  if layer ~= nil then
+    local focused = window.focused_block_id == layer.blocks[1].block_id
+    M.fail(select(2, rex.session.close_layer{ layer_id = layer.layer_id }))
+    if focused then M.restore_popup_source(window) end
+    return true
+  end
+  local kept = key and kept_block(kept_key(ctx, label, key))
+  if kept == nil then return false end
+  M.fail(select(2, rex.call("block.close", { session_id = ctx.session_id, block_id = kept.block_id })))
   return true
 end
 
--- A kept popup is hidden instead of closed, so showing it again starts no program; opts.key names what it shows, and a different key replaces it.
+-- A kept popup is detached instead of closed, so showing it again starts no program; opts.key names what it shows.
 function M.kept_popup(ctx, side, top, command, opts)
   local view = M.windows()
   local window = M.tab_of_block(view, ctx.block_id)
@@ -262,24 +275,25 @@ function M.kept_popup(ctx, side, top, command, opts)
     M.restore_popup_source(window)
     return
   end
-  local layer = kept_layer(window, opts.label)
-  if layer ~= nil and M.read_state(kept_key(window, opts.label)) ~= opts.key then
-    rex.session.close_layer{ layer_id = layer.layer_id }
-    layer = nil
-  end
   M.write_state(popup_key(window), ctx.block_id)
+  local name = kept_key(ctx, opts.label, opts.key)
+  local kept = kept_block(name)
   local bounds, size = popup_bounds(window, ctx.block_id, side, top)
-  if layer ~= nil then
-    rex.session.resize_layer{ layer_id = layer.layer_id, bounds = bounds }
-    M.fail(select(2, rex.session.set_layer_state{ layer_id = layer.layer_id, state = "normal", focus = true }))
+  if kept ~= nil then
+    -- A detached block can only come back through a split, so it takes 1% of the pane before floating.
+    if kept.placement ~= "detached" then rex.session.detach_block{ block_id = kept.block_id } end
+    M.fail(select(2, rex.session.move_block{ block_id = kept.block_id, anchor_block_id = ctx.block_id, ratio = 0.99 }))
+    M.fail(select(2, rex.session.float_block{ block_id = kept.block_id, bounds = bounds }))
+    M.fail(select(2, rex.session.focus_block{ block_id = kept.block_id }))
   else
-    M.fail(select(2, rex.session.new_layer{
+    local r, err = rex.session.new_layer{
       window_id = window.window_id,
       bounds = bounds,
       focus = true,
       layout = rex.layout.block{ flavor = M.SHELL, label = opts.label, options = { command = command, cwd = opts.cwd, size = size } },
-    }))
-    M.write_state(kept_key(window, opts.label), opts.key)
+    }
+    M.fail(err)
+    M.write_state(name, r.block_ids[1])
   end
   refresh_window_px()
 end
