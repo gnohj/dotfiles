@@ -179,10 +179,15 @@ viewer_block() {
 
 # Rex restores the Todo pane after a server restart as a bare shell, so the block alone doesn't mean rexpad is running.
 viewer_open() {
-  local sid id
+  local sid id child pid
   viewer_block || return 1
   read -r sid id <"$VIEWER_FILE"
-  [ "$(rex block call -s "$sid" -b "$id" process 2>/dev/null | jq -r '.child.name // empty')" = rexpad ]
+  child=$(rex block call -s "$sid" -b "$id" process 2>/dev/null | jq -r '.child.pid // empty')
+  [ -n "$child" ] || return 1
+  for pid in $(pgrep -f "(rexpad|fm-todo) --list $LIST view"); do
+    { [ "$pid" = "$child" ] || [ "$(ps -o ppid= -p "$pid" | tr -d ' ')" = "$child" ]; } && return 0
+  done
+  return 1
 }
 
 status() {
