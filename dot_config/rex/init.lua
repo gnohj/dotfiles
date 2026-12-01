@@ -72,8 +72,10 @@ rex.bind("ctrl+b", "last_pane")
 rex.unbind("cmd+[", "pane.focus_previous")
 rex.unbind("cmd+]", "pane.focus_next")
 -- cmd+left/right: kb gets them as back/forward, every other program keeps Rex's line start/end.
-rex.bind("cmd+left", panes.kb_passthrough("ctrl+a"))
-rex.bind("cmd+right", panes.kb_passthrough("ctrl+e"))
+rex.bind("cmd+left", panes.kb_passthrough("pane.send_key", { key = "ctrl+a" }))
+rex.bind("cmd+right", panes.kb_passthrough("pane.send_key", { key = "ctrl+e" }))
+-- cmd+r: kb reloads the page, every other program keeps Rex's Refresh Sessions.
+rex.bind("cmd+r", panes.kb_passthrough("session.refresh"))
 
 -- prefix+r: resize mode, h/j/k/l and arrows.
 rex.mode("resize", { exclusive = true })
