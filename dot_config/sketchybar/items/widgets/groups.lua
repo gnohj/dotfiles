@@ -5,6 +5,7 @@ local groups <const> = {
 		members = {
 			"widgets.pr_review_notification",
 			"widgets.package_notification",
+			"widgets.dirty_repos_notification",
 			"agent_quota",
 		},
 		red_only = true,
@@ -12,6 +13,7 @@ local groups <const> = {
 		priority = {
 			"widgets.pr_review_notification",
 			"widgets.package_notification",
+			"widgets.dirty_repos_notification",
 			"agent_quota",
 		},
 	},
