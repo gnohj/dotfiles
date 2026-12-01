@@ -59,13 +59,14 @@ remote() {
 
 # A cached picker row can name a closed session; the server says so in 30ms (the app's select stalls 5s), so exit 3 and rex-session-picker.sh re-resolves it.
 select_session() {
-  local live
-  if live=$(remote api call session.list '{}' 2>/dev/null); then
-    jq -e --arg s "session:$sid" 'any(.sessions[]?; .session_id == $s)' <<<"$live" >/dev/null || exit 3
-  fi
-  app_try session.select session_id="session:$sid" && { moved; return; }
-  case "$out" in *SessionNotFound*) exit 3 ;; esac
-  die "$out"
+  local out
+  out=$(remote do "$here/rex-select-session.lua" session="$sid" 2>&1)
+  case "$out" in
+    ok) moved ;;
+    missing) exit 3 ;;
+    no-app) die "No Rex desktop app is connected." ;;
+    *) die "$out" ;;
+  esac
 }
 
 case "${1:-} ${2:-}" in
