@@ -11,7 +11,7 @@ local entry_aliases = require("entries").setup()
 local has_paste = require("paste").setup()
 require("worktrees").setup()
 
--- Program resume: what Rex may restart after a server restart (nvim reports itself; the rest report through rex-resume-shim).
+-- Program resume: what Rex may restart after a server restart (nvim reports itself; the rest report through rex-resume-report).
 if rex.set then
   rex.set("resume.trust.nvim", { command = { "nvim" }, flags = { ["--cmd"] = { "drop", values = 1 }, ["-c"] = { "keep", values = 1 } } })
   rex.set("resume.trust.nvim-session", { command = { "nvim", "-S", rex.match.under("~/.local/state/nvim/rex-resume") } })
