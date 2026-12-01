@@ -242,6 +242,30 @@ function M.setup()
     end,
   }
 
+  -- The Lavish Library in the bridge session's kb calls this over `rex -S` for each link it opens: a new bridge tab with kb on it; zsh reads zshenv for the KB_* settings.
+  rex.action{
+    name = "kb_open_tab",
+    title = "Open Link in a Bridge kb Tab",
+    category = "Tools",
+    args = { url = "string" },
+    run = function(ctx, args)
+      if not args.url:match("^https?://%S+$") then error("kb_open_tab: only an http(s) URL") end
+      local list, err = rex.call("session.list")
+      c.fail(err)
+      local session
+      for _, s in ipairs(list.sessions or {}) do
+        if s.label == "bridge" or s.label:match("^[\128-\255]+ (.+)$") == "bridge" then session = s.session_id end
+      end
+      if session == nil then error("kb_open_tab: no bridge session") end
+      c.fail(select(2, rex.call("session.attach", { session_id = session })))
+      c.fail(select(2, rex.session.new_window{
+        session_id = session,
+        focus = true,
+        layout = rex.layout.block{ flavor = c.SHELL, options = { command = { "/bin/zsh", "-c", 'KB_NO_MAIN=1 exec kb "$0"', args.url } } },
+      }))
+    end,
+  }
+
   -- Fills the open kb page's login from Bitwarden; the popup stays open only to show an error.
   rex.action{
     name = "kb_fill",

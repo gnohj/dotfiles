@@ -8,7 +8,7 @@ startup_command = "c"
 [[session]]
 name = "bin"
 path = "~/_bin"
-alias = "b"
+alias = "bn"
 startup_command = "ls"
 {{ end }}
 [[session]]
@@ -168,6 +168,12 @@ name = "browser"
 path = "~/"
 alias = "br"
 startup_command = "kb"
+
+[[session]]
+name = "bridge"
+path = "~/"
+alias = "b"
+startup_command = "kb --name bridge https://dev-box.taila74a1c.ts.net:10000/?kb={{ .chezmoi.hostname }}"
 
 [[session]]
 name = "radioctl"
