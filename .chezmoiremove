@@ -82,11 +82,8 @@ Library/Containers/net.sonuscape.mouseless/Data/.mouseless
 .local/bin/mux/shared/worktree-list
 .local/bin/wtsync
 
-# Superseded by the dirty() zsh function's own repo scan; the sketchybar widget that shared it is gone.
+# Superseded by dirty-repos, the scan dirty(), the picker and the sketchybar widget now share.
 .local/bin/dirty-repo-status
-# The widget itself: source is gone and items/widgets/init.lua no longer requires it, but the applied files linger.
-.config/sketchybar/items/widgets/dirty_repos_notification.lua
-.config/sketchybar/items/widgets/dirty_repos_notification.sh
 
 # dev-context (local<->vps indicator + toggle + bare-`ssh` poller). Retired: a
 # menu-bar widget guessing the local/remote split from live ssh sessions is

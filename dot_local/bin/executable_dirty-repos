@@ -1,0 +1,47 @@
+#!/bin/bash
+# dirty-repos - "<true|false>\t<path>" per watched repo (true = uncommitted or unpushed), the one scope dirty(), the sketchybar widget and the Rex picker share.
+set -u
+shopt -s nullglob
+
+ignore=()
+ignore_file="${XDG_CONFIG_HOME:-$HOME/.config}/dirty-repos-ignore.txt"
+if [ -r "$ignore_file" ]; then
+  while IFS= read -r line; do
+    case "$line" in '' | '#'*) continue ;; esac
+    ignore+=("${line/#\~/$HOME}")
+  done <"$ignore_file"
+fi
+
+ignored() {
+  local pat
+  for pat in ${ignore[@]+"${ignore[@]}"}; do
+    [[ $1 == $pat || $1 == $pat/* ]] && return 0
+  done
+  return 1
+}
+
+# Globs, not roots: treehouse nests repos three deep (<pool>/<slot>/<repo>) and a depth-1 walk missed all of them.
+repos=()
+for d in "$HOME"/Developer/* "$HOME"/Developer/*/* "$HOME"/.treehouse/*/*/* "$HOME/.local/share/chezmoi"; do
+  [ -d "$d" ] && [ -e "$d/.git" ] || continue
+  # A bare-layout container (.git -> .bare) has no work tree; its checkouts one level down are scanned instead.
+  [ -f "$d/.git" ] && [ "$(cat "$d/.git")" = "gitdir: .bare" ] && continue
+  ignored "${d%/}" && continue
+  repos+=("${d%/}")
+done
+[ ${#repos[@]} -gt 0 ] || exit 0
+if [ "${1:-}" = --paths ]; then
+  printf '%s\n' "${repos[@]}" | sort
+  exit 0
+fi
+
+# One `status --porcelain --branch` per repo (header carries ahead), fanned out: ~175 repos took 3s serially.
+export GIT_OPTIONAL_LOCKS=0
+printf '%s\0' "${repos[@]}" | xargs -0 -P 12 -n 1 sh -c '
+  s=$(git -C "$1" status --porcelain --branch 2>/dev/null) || exit 0
+  if [ -n "$(printf "%s\n" "$s" | tail -n +2)" ] || printf "%s" "$s" | head -n 1 | grep -q "ahead "; then
+    printf "true\t%s\n" "$1"
+  else
+    printf "false\t%s\n" "$1"
+  fi
+' _ | sort -t$'\t' -k2

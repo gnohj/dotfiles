@@ -1,0 +1,4 @@
+# Repos dirty-repos skips, one glob per line, matching the path or anything under it.
+~/Developer/firstmate
+~/.treehouse/firstmate-*
+~/Developer/rexpad
