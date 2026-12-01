@@ -31,4 +31,7 @@ if [ -n "$browse" ]; then
   case " $* " in *" --scale "*|*" --scale="*) ;; *) set -- --scale 1 "$@" ;; esac
 fi
 unset OSC7577_TOKEN
+if [ -n "$browse" ] && [ "${TERM_PROGRAM:-}" = rex ] && [ -n "${REX_BLOCK:-}" ] && [ -x "$self/kb-tab-title" ]; then
+  "$self/kb-tab-title" "$$" </dev/null >/dev/null 2>&1 &
+fi
 exec "$real" "$@"

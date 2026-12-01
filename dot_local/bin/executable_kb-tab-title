@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# kb-tab-title PID - label this Rex pane's tab with kb's page title while kb (PID) is its only pane, cleared on exit; polls kb list and asks kb ctl status (which turns kb orange for 10s) only when the URL changes.
+set -u
+
+pid=${1:?usage: kb-tab-title PID}
+block=${REX_BLOCK:?kb-tab-title runs in a Rex pane}
+
+rex() { command rex --autostart=false "$@"; }
+label() { rex api call session.set_window_label "$(jq -nc --arg s "$1" --arg w "$2" --arg l "$3" '{session_id: $s, window_id: $w, label: $l}')" >/dev/null 2>&1; }
+
+shown="" sess="" win="" seen="" title="" tries=0
+while kill -0 "$pid" 2>/dev/null; do
+  sleep 2
+  where=$(rex whoami --json 2>/dev/null) || continue
+  s=$(jq -r '.session_id // empty' <<<"$where")
+  w=$(jq -r '.window_id // empty' <<<"$where")
+  [ -n "$s" ] && [ -n "$w" ] || continue
+  want=""
+  panes=$(rex block ls -s "$s" --json 2>/dev/null | jq --arg w "$w" '[.blocks[] | select(.window_id == $w)] | length')
+  if [ "$panes" = 1 ]; then
+    row=$(kb list 2>/dev/null | awk -F'\t' -v b="$block" '$3 == b { print $1 "\t" $2; exit }')
+    id=${row%%$'\t'*} url=${row#*$'\t'}
+    if [ -n "$row" ]; then
+      if [ "$url" != "$seen" ]; then
+        seen=$url title="" tries=0
+      fi
+      if [ -z "$title" ] && [ "$tries" -lt 3 ]; then
+        tries=$((tries + 1))
+        title=$(kb ctl -i "$id" status 2>/dev/null | sed -n 's/^title: //p' | head -1)
+      fi
+      want=$title
+      [ -n "$want" ] || want=$(sed -E 's#^[a-z]+://##; s#[?#].*##' <<<"$url")
+      want=${want:0:60}
+    fi
+  fi
+  if [ -n "$shown" ] && { [ "$w" != "$win" ] || [ -z "$want" ]; }; then
+    label "$sess" "$win" ""
+    shown=""
+  fi
+  if [ -n "$want" ] && [ "$want" != "$shown" ]; then
+    label "$s" "$w" "$want"
+    shown=$want
+  fi
+  sess=$s win=$w
+done
+[ -z "$shown" ] || label "$sess" "$win" ""
