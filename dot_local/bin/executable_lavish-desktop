@@ -30,7 +30,8 @@ fi
 # HTTPS route in every mode: lavish-axi's own url is plain http.
 ts_host=""
 if command -v tailscale >/dev/null 2>&1; then
-  https_port="${LAVISH_DESKTOP_HTTPS_PORT:-10001}"
+  # Not 10001-10003: the work Mac's Qualys agent holds them on the IPv4 tailnet address.
+  https_port="${LAVISH_DESKTOP_HTTPS_PORT:-10443}"
   case "$https_port" in
     '' | *[!0-9]*) echo "lavish-desktop: invalid HTTPS port: $https_port" >&2; exit 1 ;;
   esac
