@@ -13,31 +13,57 @@ fi
 
 appcast=https://blob.superlogical.com/public/rex-app/snapshot-arm64/appcast.xml
 have=$(pacman -Q rex | awk '{ print $2 }')
+suffix=$(tailscale status --json 2>/dev/null | jq -r '.MagicDNSSuffix // empty' 2>/dev/null || true)
+valid_version() { [[ "$1" =~ ^[0-9]+(\.[0-9]+)*-(preview|alpha)\.[0-9]+$ ]]; }
 
-# Rex.app reports only its Sparkle build, as `0.1.0-snapshot.<build>` (older apps `0.1.0 (<build>)`); the appcast maps it to a Rex version.
-builds=$(rex --autostart=false client ls --json </dev/null 2>/dev/null |
-  jq -r '.clients[].info | select(.kind == "app" and .platform == "macos") | .version | capture("(?:snapshot\\.|\\()(?<b>[0-9]+)\\)?$").b' | sort -un)
-case $(grep -c . <<<"$builds") in
-0) echo "rex-update: no Mac app is connected to this server, so rex stays at $have"; exit 0 ;;
-1) ;;
-*)
-  # A just-updated Mac app reconnects before its old connection drops, so follow the newest build.
-  echo "rex-update: connected Mac apps report builds $(echo $builds), following the newest"
-  builds=$(tail -n 1 <<<"$builds")
-  ;;
-esac
-
-cast=$(curl -fsS --max-time 15 "$appcast") || { echo "rex-update: could not fetch $appcast" >&2; exit 1; }
+cast=
+fetch_cast() { [ -n "$cast" ] || cast=$(curl -fsS --max-time 15 "$appcast"); }
 version_of() { awk -v b="$1" '/<sparkle:version>/ { gsub(/[^0-9]/, ""); build = $0 } /^Rex [0-9]/ && (b == "" || build == b) { print $2; exit }' <<<"$cast"; }
-version=$(version_of "$builds")
-[[ "$version" =~ ^[0-9]+(\.[0-9]+)*-(preview|alpha)\.[0-9]+$ ]] || { echo "rex-update: Mac app build $builds names no packaged Rex in the appcast (${version:-none}), rex stays at $have" >&2; exit 1; }
-[ "$(version_of "")" != "$version" ] && echo "rex-update: a newer Rex is out; Install Update in the Mac app and the next update brings the dev-box along"
+
+apps=$(rex --autostart=false client ls --json </dev/null 2>/dev/null |
+  jq -r '.clients[].info | select(.kind == "app" and .platform == "macos") | [.label // "", .version] | @tsv' | sort -u)
+[ -n "$apps" ] || { echo "rex-update: no Mac app is connected to this server, so rex stays at $have"; exit 0; }
+
+versions=()
+while IFS=$'\t' read -r label app; do
+  version=
+  case "$app" in
+    *-snapshot.* | *\(*\))
+      # A snapshot app reports its Sparkle build, as `0.1.0-snapshot.<build>` (older apps `0.1.0 (<build>)`); the appcast maps it to a Rex version.
+      build=$(sed -nE 's/.*(snapshot\.|\()([0-9]+)\)?$/\2/p' <<<"$app")
+      fetch_cast || { echo "rex-update: could not fetch $appcast" >&2; continue; }
+      version=$(version_of "$build")
+      ;;
+    *)
+      # Since Mac preview.34 a preview app reports only its own version, never the server it ships, so that Mac's server is asked.
+      [[ "$label" =~ ^[A-Za-z0-9-]+$ ]] && [ -n "$suffix" ] || { echo "rex-update: cannot reach $label's server to read the Rex it ships ($app)" >&2; continue; }
+      version=$(rex --autostart=false -S "https://$label-rex.$suffix" --timeout 5s api call server.version </dev/null 2>/dev/null | jq -r '.rex_version // empty' 2>/dev/null)
+      ;;
+  esac
+  if valid_version "$version"; then
+    versions+=("$version")
+  else
+    echo "rex-update: Mac app ${label:-?} ($app) names no packaged Rex (${version:-none}), skipping it" >&2
+  fi
+done <<<"$apps"
+
+[ "${#versions[@]}" -gt 0 ] || { echo "rex-update: no connected Mac app names a packaged Rex, rex stays at $have" >&2; exit 1; }
+# A just-updated Mac app reconnects before its old connection drops, and two Macs can trail each other, so follow the newest.
+version=$(printf '%s\n' "${versions[@]}" | sort -uV | tail -n 1)
+[ "${#versions[@]}" -gt 1 ] && echo "rex-update: connected Mac apps ship $(printf '%s\n' "${versions[@]}" | sort -uV | paste -sd' ' -), following $version"
+[ -n "$cast" ] && [ "$(version_of "")" != "$version" ] && echo "rex-update: a newer Rex is out; Install Update in the Mac app and the next update brings the dev-box along"
 # Arch packages spell 0.1.0-preview.25 as 0.1.0preview25 (preview repo) and snapshots as 0.1.0alphaN (snapshot repo).
 pkg="$(sed -E 's/-(preview|alpha)\.([0-9]+)$/\1\2/' <<<"$version")-1"
 [ "$have" = "$pkg" ] && exit 0
+# Never downgrade: a server newer than the app still serves it, and the newer Mac may only be offline.
+installed=$(sed -E 's/^([0-9.]+)(preview|alpha)([0-9]+)-[0-9]+$/\1-\2.\3/' <<<"$have")
+if valid_version "$installed" && [ "$(printf '%s\n%s\n' "$installed" "$version" | sort -V | tail -n 1)" = "$installed" ]; then
+  echo "rex-update: rex $have is newer than the connected Mac apps' $version, so it stays"
+  exit 0
+fi
 upgrade=/usr/local/sbin/rex-upgrade
 if ! sudo -n "$upgrade" "$pkg"; then
   echo "rex-update: $upgrade $pkg failed or needs a password - run chezmoi apply in a terminal on this box to install it" >&2
   exit 1
 fi
-echo "rex-update: rex $have -> $pkg to match the Mac app (build $builds)"
+echo "rex-update: rex $have -> $pkg to match the Mac app ($version)"
