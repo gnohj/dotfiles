@@ -6,14 +6,33 @@ local M = {}
 
 local PASS_THROUGH = { "vim", "ssh" }
 
-local function owns_ctrl_hjkl(block_id)
-  local fg = c.foreground(block_id)
-  if fg == nil then return false end
-  local name = fg.name or ""
+local SHELLS = { zsh = true, bash = true, sh = true, fish = true }
+
+local function passes_through(name)
   for _, prog in ipairs(PASS_THROUGH) do
     if name:find(prog, 1, true) then return true end
   end
   return false
+end
+
+-- Rex's program resume restores a program under `zsh +m`, so it shares the shell's process group and Rex reports the shell.
+local function foreground_child(pid)
+  local r = rex.exec{ "/bin/ps", "-A", "-o", "ppid=,stat=,ucomm=" }
+  if r == nil or not r.ok then return nil end
+  for line in r.stdout:gmatch("[^\n]+") do
+    local ppid, stat, name = line:match("^%s*(%d+)%s+(%S+)%s+(.-)%s*$")
+    if tonumber(ppid) == pid and stat:find("+", 1, true) then return name end
+  end
+end
+
+local function owns_ctrl_hjkl(block_id)
+  local fg = c.foreground(block_id)
+  if fg == nil then return false end
+  local name = fg.name or ""
+  if passes_through(name) then return true end
+  if not SHELLS[name] or fg.pid == nil then return false end
+  local child = foreground_child(fg.pid)
+  return child ~= nil and passes_through(child)
 end
 
 local AXIS = { left = { 1, -1 }, right = { 1, 1 }, up = { 2, -1 }, down = { 2, 1 } }
