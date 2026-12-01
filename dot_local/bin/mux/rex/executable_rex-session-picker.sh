@@ -570,7 +570,9 @@ END {
       awk -v b="branch refs/heads/$BRANCH" '/^worktree /{p=substr($0,10)} $0==b{print p; exit}')
     # Without this a pull fires web's post-merge `pnpm i` + build-packages on every keypress.
     export HUSKY=0
-    printf '\033[1m%s\033[0m  %s\n\n' "${ROOT/#$HOME/\~}" "$BRANCH"
+    # A tilde held in a variable: bash 3.2 keeps the backslash of an escaped one in the replacement.
+    TILDE='~'
+    printf '\033[1m%s\033[0m  %s\n\n' "${ROOT/#$HOME/$TILDE}" "$BRANCH"
 
     rc=0
     case "$ACTION" in
@@ -586,7 +588,7 @@ END {
           git -C "$ROOT" fetch || rc=$?
         elif [ -n "$WT" ]; then
           # Not necessarily $ROOT: a bare container's branch is checked out in a SIBLING worktree, and git refuses to fetch into a ref that is.
-          echo "❯ git -C ${WT/#$HOME/\~} pull --ff-only"
+          echo "❯ git -C ${WT/#$HOME/$TILDE} pull --ff-only"
           git -C "$WT" pull --ff-only || rc=$?
         else
           echo "❯ git fetch ${UP%%/*} ${UP#*/}:$BRANCH"
