@@ -146,6 +146,17 @@ end
 M.POPUP_LABEL = "popup"
 M.POPUP_LABELS = { [M.POPUP_LABEL] = true, lazygit = true, sessions = true, ["fm-chat"] = true }
 M.KEPT_LABELS = { lazygit = true, sessions = true }
+-- lazygit keeps its last panel across a hide and has no remote control, so once hidden it is sent its own jump-to-Files key.
+M.KEPT_RESET_KEY = { lazygit = "2" }
+
+local function detach_kept(session_id, block)
+  local _, err = rex.session.detach_block{ block_id = block.block_id }
+  local key = M.KEPT_RESET_KEY[block.label]
+  if err == nil and key ~= nil then
+    rex.call("block.event", { session_id = session_id, block_id = block.block_id, event = { type = "key", payload = { key = key, text = key } } })
+  end
+  return err
+end
 
 function M.has_popup_label(layer)
   local b = layer.kind ~= "tiled" and layer.blocks and layer.blocks[1]
@@ -165,7 +176,7 @@ local function close_popups(view, window)
         if M.is_popup(layer) then
           open = true
           if M.KEPT_LABELS[layer.blocks[1].label] then
-            rex.session.detach_block{ block_id = layer.blocks[1].block_id }
+            detach_kept(view.session_id, layer.blocks[1])
           else
             rex.session.close_layer{ layer_id = layer.layer_id }
           end
@@ -250,7 +261,7 @@ function M.hide_kept_popup(ctx, label, stay)
     return true
   end
   local focused = window.focused_block_id == layer.blocks[1].block_id
-  M.fail(select(2, rex.session.detach_block{ block_id = layer.blocks[1].block_id }))
+  M.fail(detach_kept(ctx.session_id, layer.blocks[1]))
   if focused and not stay then M.restore_popup_source(window) end
   return true
 end
