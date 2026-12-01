@@ -32,8 +32,26 @@ else
 fi
 
 CACHE_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/rex-picker/rows"
+CACHE_STAMP="$CACHE_FILE.at"
+CACHE_TTL=5
 save_cache() {
-  mkdir -p "${CACHE_FILE%/*}" && cp -f "$1" "$CACHE_FILE.$$" && mv -f "$CACHE_FILE.$$" "$CACHE_FILE"
+  mkdir -p "${CACHE_FILE%/*}" && cp -f "$1" "$CACHE_FILE.$$" && mv -f "$CACHE_FILE.$$" "$CACHE_FILE" && date +%s >"$CACHE_STAMP"
+}
+
+# A cache younger than CACHE_TTL is served instead of rebuilt (sesh's soft TTL); anything the picker changes expires it first.
+cache_fresh() {
+  local at
+  at=$(cat "$CACHE_STAMP" 2>/dev/null)
+  case "$at" in '' | *[!0-9]*) return 1 ;; esac
+  [ -s "$CACHE_FILE" ] && [ $(($(date +%s) - at)) -lt "$CACHE_TTL" ]
+}
+
+expire_cache() {
+  rm -f "$CACHE_STAMP"
+}
+
+here_row() {
+  awk -F'\t' -v a="ws:$1" -v b="~$1" '$NF == a || substr($NF, length($NF) - length(b) + 1) == b {print NR; exit}' "$2"
 }
 
 build_list() {
@@ -494,10 +512,15 @@ END {
     ;;
   --refresh)
     ROWS="${2:-}"
-    [ -f "$HOME/.config/colorscheme/palette.sh" ] &&
-      source "$HOME/.config/colorscheme/palette.sh"
-    build_list >"$ROWS.tmp" && mv -f "$ROWS.tmp" "$ROWS"
-    save_cache "$ROWS"
+    if cache_fresh; then
+      cp -f "$CACHE_FILE" "$ROWS"
+      [ -z "${FOCUS_FILE:-}" ] || [ -z "${REX_SESSION:-}" ] || here_row "${REX_SESSION#session:}" "$ROWS" >"$FOCUS_FILE"
+    else
+      [ -f "$HOME/.config/colorscheme/palette.sh" ] &&
+        source "$HOME/.config/colorscheme/palette.sh"
+      build_list >"$ROWS.tmp" && mv -f "$ROWS.tmp" "$ROWS"
+      save_cache "$ROWS"
+    fi
     : >"$ROWS.fresh"
     cat "$ROWS"
     exit 0
@@ -524,6 +547,7 @@ END {
     ;;
   --git)
     # Runs in the path field 3 carries; fzf already trims that field, but a stray tab is stripped so it can never reach git as part of a path.
+    expire_cache
     ACTION="${2:-}"
     GPATH="${3:-}"
     GPATH="${GPATH%%$'\t'*}"
@@ -604,6 +628,7 @@ git_status.drop(sys.argv[1:])
     exit 0
     ;;
   --delete)
+    expire_cache
     case "${2:-}" in
       ws:* | agent:*)
         # Closing a workspace (or the last pane in one) shifts focus even when it wasn't focused, and the picker overlays the current workspace — so capture focus first and restore it unless it is the one being deleted.
@@ -709,7 +734,7 @@ while true; do
   HERE_ID="${REX_SESSION:-$("${REX_BIN_DIR:+$REX_BIN_DIR/}rex" --autostart=false session inspect "${REX_BLOCK:-}" --json 2>/dev/null | jq -r '.session_id // empty')}"
   HERE_ID="${HERE_ID#session:}"
   if [ "$CACHED" = 1 ] && [ -n "$HERE_ID" ]; then
-    START_POS=$(awk -F'\t' -v a="ws:$HERE_ID" -v b="~$HERE_ID" '$NF == a || substr($NF, length($NF) - length(b) + 1) == b {print NR; exit}' "$ROWS_FILE")
+    START_POS=$(here_row "$HERE_ID" "$ROWS_FILE")
     START_POS="${START_POS:-1}"
   fi
   # A second start: bind replaces the first; the refresh hangs off load since --sync holds the first paint for start actions.
@@ -780,6 +805,7 @@ while true; do
       WT_PATH="${WT##*$'\t'}"
       # Seed zoxide on entry (_ZO_DATA_DIR is exported above) so the worktree shows in the default view immediately - the chpwd hook only fires on a later cd.
       zoxide add "$WT_PATH" 2>/dev/null
+      expire_cache
       rm -f "$ROWS_FILE" "$ROWS_FILE.tmp" "$ROWS_FILE.fresh" "$ROWS_FILE.started" "$VIEW_FILE" "$VIEW_FILE.pick" "$VIEW_FILE.q" "$FOCUS_FILE"   # exec replaces us, so the EXIT trap never runs
       exec "${LAYOUT[@]}" "$WT_PATH"
     fi
@@ -791,6 +817,7 @@ while true; do
   [ -z "$SELECTED" ] && exit 0
 
   TARGET="${SELECTED##*$'\t'}"
+  expire_cache
   rm -f "$ROWS_FILE" "$ROWS_FILE.tmp" "$ROWS_FILE.fresh" "$ROWS_FILE.started" "$VIEW_FILE" "$VIEW_FILE.pick" "$VIEW_FILE.q" "$FOCUS_FILE"   # every branch below execs or exits, and exec loses the EXIT trap
   case "$TARGET" in
     ws:* | agent:* | tab:*)
