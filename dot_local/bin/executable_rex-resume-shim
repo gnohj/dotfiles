@@ -1,5 +1,5 @@
 #!/bin/sh
-# Symlinked as an app's name in ~/.local/bin: a bare launch reports itself to Rex's program resume, then runs the real binary later on PATH.
+# Symlinked as an app's name in ~/.local/bin: a bare launch, or one with only --name NAME, reports itself to Rex's program resume, then runs the real binary later on PATH.
 name=$(basename "$0")
 self=$(cd "$(dirname "$0")" && pwd -P)
 real=
@@ -12,6 +12,23 @@ for d in $PATH; do
 done
 unset IFS
 [ -n "$real" ] || { echo "$name: no binary found on PATH beyond $self" >&2; exit 127; }
-[ "$#" -eq 0 ] && "$self/rex-resume-report" "$$" "$name" </dev/null >/dev/null 2>&1 &
+# kb opening a page takes the named "main" profile while no main kb runs, so its sign-ins stick, and starts at --scale 1 (50% zoom on Retina).
+browse=
+if [ "$name" = kb ]; then
+  case "${1:-}" in list|ctl|doctor|keys|mcp|skill|bench|help|-h|--help|--version) ;; *)
+    case " $* " in *" --headless "*) ;; *) browse=1 ;; esac ;;
+  esac
+fi
+if [ -n "$browse" ] && [ -z "${KB_NO_MAIN:-}" ]; then
+  case " $* " in *" --name "*|*" --name="*) ;; *)
+    "$real" list 2>/dev/null | awk -F'\t' '$1 == "main" { found = 1 } END { exit !found }' || set -- --name main "$@" ;;
+  esac
+fi
+if [ "$#" -eq 0 ] || { [ "$#" -eq 2 ] && [ "$1" = "--name" ]; }; then
+  "$self/rex-resume-report" "$$" "$name" "$@" </dev/null >/dev/null 2>&1 &
+fi
+if [ -n "$browse" ]; then
+  case " $* " in *" --scale "*|*" --scale="*) ;; *) set -- --scale 1 "$@" ;; esac
+fi
 unset OSC7577_TOKEN
 exec "$real" "$@"
