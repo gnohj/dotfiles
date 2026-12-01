@@ -145,6 +145,7 @@ end
 -- Toggle popup in one floating layer that Rex frames and closes on exit; bounds are {x,y,w,h}.
 M.POPUP_LABEL = "popup"
 M.POPUP_LABELS = { [M.POPUP_LABEL] = true, lazygit = true, sessions = true, ["fm-chat"] = true }
+M.KEPT_LABELS = { lazygit = true, sessions = true }
 
 function M.has_popup_label(layer)
   local b = layer.kind ~= "tiled" and layer.blocks and layer.blocks[1]
@@ -163,7 +164,11 @@ local function close_popups(view, window)
       for _, layer in ipairs(w.layers or {}) do
         if M.is_popup(layer) then
           open = true
-          rex.session.close_layer{ layer_id = layer.layer_id }
+          if M.KEPT_LABELS[layer.blocks[1].label] then
+            rex.session.detach_block{ block_id = layer.blocks[1].block_id }
+          else
+            rex.session.close_layer{ layer_id = layer.layer_id }
+          end
         end
       end
     end
@@ -235,8 +240,8 @@ local function has_other_visible_pane(window, layer)
   return false
 end
 
--- Hides a shown kept popup, found by label or as the layer holding the calling block; focus goes back only if the popup had it, and it is closed once the tab has no other pane, since detaching the last one would close the tab.
-function M.hide_kept_popup(ctx, label)
+-- Hides a shown kept popup, found by label or as the layer holding the calling block; focus goes back only if the popup had it and stay is unset, and it is closed once the tab has no other pane, since detaching the last one would close the tab.
+function M.hide_kept_popup(ctx, label, stay)
   local window = M.tab_of_block(M.windows(), ctx.block_id)
   local layer = kept_layer(window, label, ctx.block_id)
   if layer == nil then return false end
@@ -246,7 +251,7 @@ function M.hide_kept_popup(ctx, label)
   end
   local focused = window.focused_block_id == layer.blocks[1].block_id
   M.fail(select(2, rex.session.detach_block{ block_id = layer.blocks[1].block_id }))
-  if focused then M.restore_popup_source(window) end
+  if focused and not stay then M.restore_popup_source(window) end
   return true
 end
 
@@ -266,7 +271,7 @@ function M.close_kept_popup(ctx, label, key)
   return true
 end
 
--- A kept popup is detached instead of closed, so showing it again starts no program; opts.key names what it shows.
+-- A kept popup is detached instead of closed, so showing it again starts no program; opts.key names what it shows. Returns its block and whether it was reused.
 function M.kept_popup(ctx, side, top, command, opts)
   local view = M.windows()
   local window = M.tab_of_block(view, ctx.block_id)
@@ -285,6 +290,8 @@ function M.kept_popup(ctx, side, top, command, opts)
     M.fail(select(2, rex.session.move_block{ block_id = kept.block_id, anchor_block_id = ctx.block_id, ratio = 0.99 }))
     M.fail(select(2, rex.session.float_block{ block_id = kept.block_id, bounds = bounds }))
     M.fail(select(2, rex.session.focus_block{ block_id = kept.block_id }))
+    refresh_window_px()
+    return kept.block_id, true
   else
     local r, err = rex.session.new_layer{
       window_id = window.window_id,
@@ -294,8 +301,9 @@ function M.kept_popup(ctx, side, top, command, opts)
     }
     M.fail(err)
     M.write_state(name, r.block_ids[1])
+    refresh_window_px()
+    return r.block_ids[1], false
   end
-  refresh_window_px()
 end
 
 local function find_app_info(clients, client_id)

@@ -719,6 +719,9 @@ while true; do
     LOAD_ACTION="transform(\"$SELF\" --loaded \"$ROWS_FILE\" \"$VIEW_FILE\" {q})"
   fi
   [ -n "$START_POS" ] || START_POS=1
+  # F12 is what the kept popup sends when shown again; the git view rebuilds in place so its rows never reach the full list's cache.
+  REFRESH_ACTION="reload-sync(\"$SELF\" --refresh \"$ROWS_FILE\")"
+  [ "$GIT_ONLY" = 0 ] || REFRESH_ACTION="transform(\"$SELF\" --view \"$ROWS_FILE\" \"$VIEW_FILE\" {q} --rebuild)"
   # --disabled hands matching to $SELF --view so a hit can bring its ancestors; the trade is losing fzf's match highlighting.
   # --no-sort keeps build_list's ⚡/🔧 grouping under every query; tiebreak=index could not, since index only breaks SCORE ties.
   OUT=$(fzf <"$ROWS_FILE" \
@@ -738,7 +741,8 @@ while true; do
     --bind "change:transform(\"$SELF\" --view \"$ROWS_FILE\" \"$VIEW_FILE\" {q})" \
     --bind "ctrl-d:execute-silent(\"$SELF\" --delete {-1})+transform(\"$SELF\" --view \"$ROWS_FILE\" \"$VIEW_FILE\" {q} --rebuild)" \
     --bind "ctrl-f:execute(\"$SELF\" --git pull {3})+transform(\"$SELF\" --view \"$ROWS_FILE\" \"$VIEW_FILE\" {q} --rebuild)" \
-    --bind "ctrl-p:execute(\"$SELF\" --git push {3})+transform(\"$SELF\" --view \"$ROWS_FILE\" \"$VIEW_FILE\" {q} --rebuild)")
+    --bind "ctrl-p:execute(\"$SELF\" --git push {3})+transform(\"$SELF\" --view \"$ROWS_FILE\" \"$VIEW_FILE\" {q} --rebuild)" \
+    --bind "f12:$REFRESH_ACTION")
 
   # With --expect, line 1 is the pressed key (blank on plain enter) and line 2 the selection; on esc both come back empty.
   KEY="${OUT%%$'\n'*}"

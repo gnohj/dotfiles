@@ -96,13 +96,14 @@ function M.setup()
     end,
   }
 
-  -- The lazygit popup calls this from its q key, and again if lazygit quits, before starting it again out of sight.
+  -- Kept popups call this when their program quits, before starting it again out of sight; restore=0 leaves focus where the program moved it.
   rex.action{
     name = "popup_hide",
     title = "Hide Kept Popup",
     category = "Tools",
+    args = { restore = "string?" },
     run = function(ctx, args)
-      c.hide_kept_popup(ctx, nil)
+      c.hide_kept_popup(ctx, nil, args.restore == "0")
     end,
   }
 
