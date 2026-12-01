@@ -19,6 +19,10 @@ in
 
     # Lua environment for sketchybar (lua-cjson for Rift and Spotify JSON)
     sketchybarLua
+  ]
+  # App Store Tailscale ships no CLI on PATH; the Lavish Library needs one for its Serve routes.
+  ++ lib.optionals (config.system.primaryUser != "gnohj") [
+    (pkgs.writeShellScriptBin "tailscale" ''exec /Applications/Tailscale.app/Contents/MacOS/Tailscale "$@"'')
   ];
 
   # systemPackages fonts are invisible to GUI apps; fonts.packages installs into /Library/Fonts.
