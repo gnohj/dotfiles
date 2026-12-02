@@ -150,9 +150,8 @@ def open_token(token, cwd):
         path, line = resolve_file(numbered.group(1), cwd), numbered.group(2)
     if path is None:
         return
-    clients = json.loads(rex("client", "ls", "--json").stdout or "{}").get("clients", [])
-    apps = [c for c in clients if c.get("info", {}).get("kind") == "app" and c.get("connection_state") == "connected"]
-    target = ["-C", max(apps, key=lambda c: c.get("connected_at", ""))["client_id"]] if apps else []
+    app = subprocess.run([Path.home() / ".local/bin/mux/rex/rex-app-client"], capture_output=True, text=True, timeout=10).stdout.strip()
+    target = ["-C", app] if app else []
     rex(*target, "do", "-s", SESSION, "open_file_tab", f"path={path}", *([f"line={line}"] if line else []))
 
 

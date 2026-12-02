@@ -244,7 +244,7 @@ rex_open() {
   local rex="${REX_BIN_DIR:+$REX_BIN_DIR/}rex" client
   loopback_url "$1" && command -v "$rex" >/dev/null 2>&1 || return 1
   "$rex" --autostart=false open "$1" >/dev/null 2>&1 && return 0
-  client="$("$rex" --autostart=false client ls --json 2>/dev/null | jq -r '[.clients[]? | select(.info.kind == "app" and .info.platform != "ios" and .connection_state == "connected")] | max_by(.connected_at).client_id // empty')"
+  client="$("$HOME/.local/bin/mux/rex/rex-app-client")"
   [ -n "$client" ] || return 1
   "$rex" --autostart=false -C "$client" do client.url.open url="$1" >/dev/null 2>&1
 }

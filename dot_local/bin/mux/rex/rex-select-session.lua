@@ -1,4 +1,4 @@
--- rex-session-ctl's select in one CLI call: confirm the session is live, then have the newest connected desktop app show it; prints ok, missing, no-app or the error.
+-- rex-session-ctl's select in one CLI call: confirm the session is live, then have the client= desktop app (else the newest connected one) show it; prints ok, missing, no-app or the error.
 local sid = "session:" .. rex.args.session
 
 local list = rex.call("session.list")
@@ -16,9 +16,12 @@ end
 local app
 for _, cl in ipairs((rex.call("client.list") or {}).clients or {}) do
   local info = cl.info or {}
-  if info.kind == "app" and info.platform ~= "ios" and cl.connection_state == "connected"
-    and (app == nil or (cl.connected_at or "") > (app.connected_at or "")) then
-    app = cl
+  if info.kind == "app" and info.platform ~= "ios" and cl.connection_state == "connected" then
+    if cl.client_id == rex.args.client then
+      app = cl
+      break
+    end
+    if app == nil or (cl.connected_at or "") > (app.connected_at or "") then app = cl end
   end
 end
 if app == nil then

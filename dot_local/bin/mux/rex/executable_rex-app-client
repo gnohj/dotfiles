@@ -1,0 +1,3 @@
+#!/bin/sh
+# rex-app-client [HOST] - the client id of the desktop app driving $REX_BLOCK, on HOST's server or this one; see rex-app-client.lua.
+exec "${REX_BIN_DIR:+$REX_BIN_DIR/}rex" --autostart=false do "$HOME/.local/bin/mux/rex/rex-app-client.lua" host="${1:-}" block="${REX_BLOCK:-}"

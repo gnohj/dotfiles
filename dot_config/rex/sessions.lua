@@ -109,8 +109,8 @@ function M.setup()
     category = "Sessions",
     run = function(ctx, args)
       M.leave_session(ctx)
-      c.fail(select(2, rex.exec.start({ "/bin/zsh", "-lc", 'exec "${REX_BIN_DIR:+$REX_BIN_DIR/}rex" --autostart=false do "$HOME/.local/bin/mux/rex/rex-attention.lua" host="$0" block="$1"',
-                                        type(ctx.server) == "string" and ctx.server or "", ctx.block_id or "" }, { detach = true, env = c.REX_ENV })))
+      c.fail(select(2, rex.exec.start({ "/bin/zsh", "-lc", 'exec "${REX_BIN_DIR:+$REX_BIN_DIR/}rex" --autostart=false do "$HOME/.local/bin/mux/rex/rex-attention.lua" host="$0" block="$1" client="$2"',
+                                        type(ctx.server) == "string" and ctx.server or "", ctx.block_id or "", ctx.client_id or "" }, { detach = true, env = c.REX_ENV })))
     end,
   }
 

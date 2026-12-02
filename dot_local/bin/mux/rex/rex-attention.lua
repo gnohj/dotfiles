@@ -27,15 +27,20 @@ if f ~= nil then
   f:close()
 end
 
+-- The pressing app's label, so each host's select goes to that Mac's own client there rather than the newest app.
+local me
+
 local function app_clients(api)
-  local ids, first = {}, nil
+  local ids, first, mine = {}, nil, nil
   for _, c in ipairs((api.call("client.list") or {}).clients or {}) do
     if c.info ~= nil and c.info.kind == "app" and c.connection_state == "connected" then
       ids[c.client_id] = true
       if c.info.platform ~= "ios" and (first == nil or c.connected_at > first.connected_at) then first = c end
+      if me ~= nil and c.info.label == me then mine = mine or c end
     end
   end
-  return ids, first and first.client_id
+  local pick = mine or first
+  return ids, pick and pick.client_id
 end
 
 local function sized_since(api, apps, session_id, block_id, at)
@@ -49,6 +54,13 @@ end
 local here_host, here_block = rex.args.host or "", rex.args.block or ""
 local hosts = { { api = rex, label = "" } }
 for _, label in ipairs(rex.servers()) do table.insert(hosts, { api = rex.server(label), label = label }) end
+for _, host in ipairs(hosts) do
+  local c = (rex.args.client or "") ~= "" and host.api.call("client.inspect", { client_id = rex.args.client }) or nil
+  if c ~= nil and c.client.info ~= nil and c.client.info.kind == "app" then
+    me = c.client.info.label
+    break
+  end
+end
 
 local queue, keep, current = {}, {}, nil
 for _, host in ipairs(hosts) do

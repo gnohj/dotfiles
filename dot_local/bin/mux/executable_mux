@@ -81,8 +81,7 @@ rex_session_id() {
 }
 
 rex_app_client() {
-  "$1" --autostart=false client ls --json 2>/dev/null | jq -r \
-    '[.clients[]? | select(.info.kind == "app" and .info.platform != "ios" and .connection_state == "connected")] | max_by(.connected_at).client_id // empty'
+  REX_BIN_DIR="$(dirname "$1")" "$HOME/.local/bin/mux/rex/rex-app-client"
 }
 
 # The window closes when <cmd> exits, unless --keep-open.

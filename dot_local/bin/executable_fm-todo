@@ -355,7 +355,7 @@ pr_diff() {
 # Server-side focus never moves the app's selected tab, so ask the app to show it; HOST is a Rex host label for a remote session.
 show_window() {
   local sid=$1 window=$2 host=${3:-} client
-  client=$(rex --autostart=false ${host:+-S "$host"} client ls --json 2>/dev/null | jq -r '[.clients[]? | select(.info.kind == "app" and .info.platform != "ios" and .connection_state == "connected")] | max_by(.connected_at).client_id // empty')
+  client=$("$HOME/.local/bin/mux/rex/rex-app-client" "$host")
   if [ -n "$client" ]; then
     rex --autostart=false ${host:+-S "$host"} -C "$client" do session.select "session_id=$sid" "window_id=$window" >/dev/null
   else

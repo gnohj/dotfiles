@@ -13,7 +13,7 @@ die() {
 
 app_try() {
   local client
-  client=$(remote client ls --json 2>/dev/null | jq -r '[.clients[] | select(.info.kind == "app" and .info.platform != "ios" and .connection_state == "connected")] | max_by(.connected_at).client_id // empty')
+  client=$("$here/rex-app-client" "$host")
   [ -n "$client" ] || die "No Rex desktop app is connected."
   out=$(remote do -C "$client" "$@" 2>&1)
 }
@@ -32,7 +32,7 @@ moved() {
 home_do() {
   local home=() client
   [ "$(uname)" = Darwin ] || home=(-S Mac)
-  client=$("$rex" --autostart=false ${home[@]+"${home[@]}"} client ls --json 2>/dev/null | jq -r '[.clients[] | select(.info.kind == "app" and .info.platform != "ios" and .connection_state == "connected")] | max_by(.connected_at).client_id // empty')
+  client=$("$here/rex-app-client" "${home[1]:-}")
   [ -z "$client" ] || "$rex" --autostart=false ${home[@]+"${home[@]}"} do -C "$client" "$@" >/dev/null 2>&1
 }
 
@@ -46,11 +46,13 @@ on_host() {
       local label
       label=$("$rex" --autostart=false hosts --json 2>/dev/null | jq -r --arg t "${1%%~*}" 'first(.hosts[].host.label | select(gsub("[^A-Za-z0-9]"; "-") == $t)) // empty')
       [ -n "$label" ] || die "No Rex host matches ${1%%~*}."
+      host="$label"
       server=(-S "$label")
       ;;
   esac
 }
 
+host=""
 server=()
 remote() {
   "$rex" --autostart=false ${server[@]+"${server[@]}"} "$@"
@@ -60,7 +62,7 @@ remote() {
 # A cached picker row can name a closed session; the server says so in 30ms (the app's select stalls 5s), so exit 3 and rex-session-picker.sh re-resolves it.
 select_session() {
   local out
-  out=$(remote do "$here/rex-select-session.lua" session="$sid" 2>&1)
+  out=$(remote do "$here/rex-select-session.lua" session="$sid" client="$("$here/rex-app-client" "$host")" 2>&1)
   case "$out" in
     ok) moved ;;
     missing) exit 3 ;;
