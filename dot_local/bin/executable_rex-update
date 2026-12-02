@@ -17,7 +17,7 @@ suffix=$(tailscale status --json 2>/dev/null | jq -r '.MagicDNSSuffix // empty' 
 valid_version() { [[ "$1" =~ ^[0-9]+(\.[0-9]+)*-(preview|alpha)\.[0-9]+$ ]]; }
 
 cast=
-fetch_cast() { [ -n "$cast" ] || cast=$(curl -fsS --max-time 15 "$appcast"); }
+fetch_cast() { [ -n "$cast" ] || cast=$(curl -fsSL --max-time 15 "$appcast"); }
 version_of() { awk -v b="$1" '/<sparkle:version>/ { gsub(/[^0-9]/, ""); build = $0 } /^Rex [0-9]/ && (b == "" || build == b) { print $2; exit }' <<<"$cast"; }
 
 apps=$(rex --autostart=false client ls --json </dev/null 2>/dev/null |
