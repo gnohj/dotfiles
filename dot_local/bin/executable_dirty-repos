@@ -20,9 +20,8 @@ ignored() {
   return 1
 }
 
-# Globs, not roots: treehouse nests repos three deep (<pool>/<slot>/<repo>) and a depth-1 walk missed all of them.
 repos=()
-for d in "$HOME"/Developer/* "$HOME"/Developer/*/* "$HOME"/.treehouse/*/*/* "$HOME/.local/share/chezmoi"; do
+for d in "$HOME"/Developer/* "$HOME"/Developer/*/* "$HOME/.local/share/chezmoi"; do
   [ -d "$d" ] && [ -e "$d/.git" ] || continue
   # A bare-layout container (.git -> .bare) has no work tree; its checkouts one level down are scanned instead.
   [ -f "$d/.git" ] && [ "$(cat "$d/.git")" = "gitdir: .bare" ] && continue
