@@ -1728,27 +1728,34 @@ fi
 # Only in a new terminal's top shell, not SKIP_FETCH one-offs, nor a `zsh -ic` running a command (how Rex resumes a program).
 if [[ "$SHLVL" -eq 1 && -z "$SKIP_FETCH" && -z "${ZSH_EXECUTION_STRING:-}" ]]; then
     if command -v fastfetch &>/dev/null; then
-        # The image plus the 36-column boxes need ~75 columns; narrower panes drop the image, and below the boxes skip it.
+        # The image plus the 36-column boxes need ~75 columns; narrower panes drop the image, and below the boxes, or in a pane too short for either (the quick terminal), skip it.
         _fetch_draw() {
-            local cols=${1#* }
+            local rows=${1% *} cols=${1#* }
             print -n '\e_Ga=d\e\\\e[H\e[2J\e[3J'
             local logo=() wide=75 narrow=38
+            local -A tall=(wide 31 narrow 24)
             # Omarchy's config has 54-column boxes and no image, so Linux passes the gundam and needs more width.
             if [[ $OSTYPE == linux* ]]; then
                 logo=(--logo-type kitty-direct --logo "$HOME/.config/fastfetch/images/gundamg.png" --logo-height 15 --logo-width 30 --logo-padding-top 8 --logo-padding-right 3)
-                wide=90 narrow=56
+                wide=90 narrow=56 tall=(wide 38 narrow 29)
             fi
+            # Starting fastfetch stalls on a cold start, so the last render is replayed from a file and a fresh one is saved behind it for the next shell.
+            local base=${XDG_CACHE_HOME:-$HOME/.cache}/fastfetch/render- term=${${TERM_PROGRAM:-$TERM}//[^[:alnum:]._-]/_} v text
+            for v in wide narrow; do
+                [[ -s $base$v-$term ]] || continue
+                IFS= read -rd '' text < $base$v-$term
+                tall[$v]=$(( ${#text//[^$'\n']} + 1 ))
+            done
             local variant args
-            if (( cols >= wide )); then
+            if (( cols >= wide && rows >= tall[wide] )); then
                 variant=wide args=($logo)
-            elif (( cols >= narrow )); then
+            elif (( cols >= narrow && rows >= tall[narrow] )); then
                 variant=narrow args=(--logo none)
             else
                 return
             fi
-            # Starting fastfetch stalls on a cold start, so the last render is replayed from a file and a fresh one is saved behind it for the next shell.
-            local cache=${XDG_CACHE_HOME:-$HOME/.cache}/fastfetch/render-$variant-${${TERM_PROGRAM:-$TERM}//[^[:alnum:]._-]/_} render=
-            [[ -s $cache && $cache -nt $HOME/.config/fastfetch/config.jsonc ]] && IFS= read -rd '' render < $cache
+            local cache=$base$variant-$term render= conf=($HOME/.config/fastfetch/config.jsonc(N) /etc/xdg/fastfetch/config.jsonc(N) /etc/fastfetch/config.jsonc(N))
+            [[ -s $cache && ( -z $conf[1] || $cache -nt $conf[1] ) ]] && IFS= read -rd '' render < $cache
             if [[ -n $render ]]; then
                 print -rn -- $render
             else
