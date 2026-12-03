@@ -23,6 +23,7 @@ QUESTION = re.compile(r"^Your call:\s*(.+)$", re.I)
 OPTION = re.compile(r"^\(([a-z])\)\s*(.+?)(?:\s+-\s+(.+))?$")
 RECOMMEND = re.compile(r"^Recommend(?:ed|s)?\s*\(([a-z])\)\s*[:.-]?\s*(.*)$", re.I)
 KEY = re.compile(r"\s*\[key=([A-Za-z0-9._-]+)\]")
+DECLINE = "none"
 
 
 def plain(text):
@@ -35,8 +36,7 @@ def parse(raw):
     for line in raw.split("\n"):
         m = LINE.match(line)
         if m:
-            cur = {"level": m[1], "number": int(m[2]), "head": plain(m[3]), "details": [], "question": "",
-                   "options": [], "recommend": "", "why": "", "key": ""}
+            cur = {"level": m[1], "number": int(m[2]), "head": plain(m[3]), "details": [], "calls": [], "key": ""}
             items[cur["number"]] = cur
             continue
         if cur is None or not line.lstrip().startswith(">"):
@@ -47,17 +47,19 @@ def parse(raw):
             question = q[1]
             if k := KEY.search(question):
                 cur["key"], question = k[1], KEY.sub("", question)
-            cur["question"] = question.strip()
-        elif o := OPTION.match(text):
-            cur["options"].append({"letter": o[1], "label": o[2].strip(), "why": (o[3] or "").strip()})
-        elif r := RECOMMEND.match(text):
-            cur["recommend"], cur["why"] = r[1], r[2].strip()
+            cur["calls"].append({"question": question.strip(), "options": [], "recommend": "", "why": ""})
+        elif (o := OPTION.match(text)) and cur["calls"]:
+            cur["calls"][-1]["options"].append({"letter": o[1], "label": o[2].strip(), "why": (o[3] or "").strip()})
+        elif (r := RECOMMEND.match(text)) and cur["calls"]:
+            cur["calls"][-1]["recommend"], cur["calls"][-1]["why"] = r[1], r[2].strip()
     for item in items.values():
-        letters = {o["letter"] for o in item["options"]}
-        if item["recommend"] not in letters:
-            item["recommend"] = ""
+        for call in item["calls"]:
+            if call["recommend"] not in {o["letter"] for o in call["options"]}:
+                call["recommend"] = ""
+        first = item["calls"][0] if item["calls"] else {"question": "", "options": [], "recommend": "", "why": ""}
+        item.update(question=first["question"], options=first["options"], recommend=first["recommend"], why=first["why"])
         item["ref"], item["qid"] = ref_of(item), qid_of(item)
-        item["fp"] = hashlib.sha1(json.dumps([item["question"], item["options"]]).encode()).hexdigest()[:10]
+        item["fp"] = hashlib.sha1(json.dumps([[c["question"], c["options"]] for c in item["calls"]]).encode()).hexdigest()[:10]
     counts = {}
     for item in items.values():
         counts[item["qid"]] = counts.get(item["qid"], 0) + 1
@@ -153,7 +155,9 @@ def answer(qid, fp, letter, note=""):
     item = live(qid, fp)
     note = " ".join(note.split())
     key = f" [key={item['key']}]" if item["key"] else ""
-    if letter:
+    if letter == DECLINE:
+        send(f"Captain, answer on {item['ref']}: no to every option" + (f" - {note}" if note else "") + key)
+    elif letter:
         option = next((o for o in item["options"] if o["letter"] == letter), None)
         if option is None:
             raise SystemExit(f"That call has no option ({letter}).")
@@ -165,9 +169,26 @@ def answer(qid, fp, letter, note=""):
     record(item, letter, note)
 
 
+def answer_all(qid, fp, letters, note=""):
+    item = live(qid, fp)
+    if len(letters) != len(item["calls"]):
+        raise SystemExit("Every question needs an answer.")
+    parts = []
+    for n, (call, letter) in enumerate(zip(item["calls"], letters), 1):
+        option = next((o for o in call["options"] if o["letter"] == letter), None)
+        if letter != DECLINE and option is None:
+            raise SystemExit(f"Question {n} has no option ({letter}).")
+        parts.append(f"{n}. {call['question']} " + ("no to every option" if letter == DECLINE else f"({letter}) {option['label']}"))
+    note = " ".join(note.split())
+    send(f"Captain, answers on {item['ref']}: " + " | ".join(parts) + (f" - {note}" if note else "") + (f" [key={item['key']}]" if item["key"] else ""))
+    record(item, ",".join(letters), note)
+
+
 def menu_rows(qid, fp, chat_url):
     from fm_todo_action import act
     item = live(qid, fp)
+    if len(item["calls"]) > 1:
+        return [(f"Answer {len(item['calls'])} questions…", chat_url, "*", "")]
     sent = answers().get(qid) or {}
     sent = sent.get("letter") if sent.get("fp") == fp else ""
     rows = []
@@ -175,6 +196,7 @@ def menu_rows(qid, fp, chat_url):
         tag = "sent" if o["letter"] == sent else "recommended" if o["letter"] == item["recommend"] else ""
         star = "*" if o["letter"] == (item["recommend"] or sent) else ""
         rows.append((f"({o['letter']}) {o['label']}", act("answer", qid=qid, fp=fp, letter=o["letter"]), star, tag))
+    rows.append(("Decline every option", act("answer", qid=qid, fp=fp, letter=DECLINE), "", "sent" if sent == DECLINE else ""))
     rows.append(("Something else…", chat_url, "" if item["recommend"] or sent else "*", ""))
     return rows
 
@@ -273,27 +295,184 @@ def card_md(title, ref, qid):
 
 
 def card_json(title, ref, qid):
-    """The answer/chat card for `rexpad card`: firstmate's words as the body, its call in a callout, each option a choice."""
+    """The answer/chat card for `rexpad card`: the item's words as the body, then firstmate's questions or the item's own actions as choices."""
     from fm_todo_action import act
     item = find(qid) if qid else None
-    details = item["details"] if item else context_lines(title)
-    words = [plain(d) for d in details if not (QUESTION.match(d) or OPTION.match(d) or RECOMMEND.match(d))]
     asks = bool(item and item["question"])
-    spec = {"status": "Needs you" if asks else "Firstmate", "color": "yellow" if asks else "blue",
+    found = {"lines": [], "chips": [], "section": ""} if item else board_item(title)
+    details = item["details"] if item else found["lines"]
+    words = [plain(d) for d in details if not (QUESTION.match(d) or OPTION.match(d) or RECOMMEND.match(d))]
+    needs = asks or found["section"].startswith("Needs you")
+    spec = {"status": "Needs you" if needs else found["section"] or "Firstmate", "color": "yellow" if needs else "blue",
             "ref": plain(ref), "title": plain(title), "sections": [], "rows": [], "options": [],
             "send": card_send(title, ref, qid), "preview": card_preview(title, ref)}
     if words:
-        spec["sections"].append({"label": "Firstmate", "text": " ".join(words)})
-    if asks:
-        spec["callout"] = {"label": "Your call", "text": plain(item["question"])}
-        best = next((o for o in item["options"] if o["letter"] == item["recommend"]), None)
+        spec["sections"].append({"label": "Firstmate" if item else "Why it is here", "text": " ".join(words)})
+    if asks and len(item["calls"]) > 1:
+        spec["questions"], spec["submit"] = [], act("answers", qid=qid, fp=item["fp"])
+        for n, call in enumerate(item["calls"], 1):
+            best = next((o for o in call["options"] if o["letter"] == call["recommend"]), None)
+            spec["questions"].append({
+                "label": f"Question {n} of {len(item['calls'])}", "text": plain(call["question"]),
+                "recommends": f"({best['letter']}) {plain(best['label'])}" + (f": {plain(call['why'])}" if call["why"] else "") if best else "",
+                "options": call_options(call, lambda letter: letter, "key")})
+    elif asks:
+        call = item["calls"][0]
+        spec["callout"] = {"label": "Your call", "text": plain(call["question"])}
+        best = next((o for o in call["options"] if o["letter"] == call["recommend"]), None)
         if best:
-            spec["rows"].append({"label": "Recommends", "text": f"({best['letter']}) {plain(best['label'])}" + (f": {plain(item['why'])}" if item["why"] else "")})
-        for o in sorted(item["options"], key=lambda o: o["letter"] != item["recommend"])[:9]:
-            spec["options"].append({"key": o["letter"], "label": f"({o['letter']}) {plain(o['label'])}", "why": plain(o["why"]),
-                                    "recommended": o["letter"] == item["recommend"],
-                                    "url": act("answer", qid=qid, fp=item["fp"], letter=o["letter"])})
+            spec["rows"].append({"label": "Recommends", "text": f"({best['letter']}) {plain(best['label'])}" + (f": {plain(call['why'])}" if call["why"] else "")})
+        spec["options"] = call_options(call, lambda letter: act("answer", qid=qid, fp=item["fp"], letter=letter), "url")
+    else:
+        item_call(spec, found["chips"], title, ref, qid)
+        if len(spec["sections"]) > 1 and spec["sections"][0]["label"] == "Why it is here":
+            del spec["sections"][0]
     return json.dumps(spec)
+
+
+def call_options(call, value, field):
+    out = [{"key": o["letter"], "label": f"({o['letter']}) {plain(o['label'])}", "why": plain(o["why"]),
+            "recommended": o["letter"] == call["recommend"], field: value(o["letter"])}
+           for o in sorted(call["options"], key=lambda o: o["letter"] != call["recommend"])[:9]]
+    return out + [{"key": DECLINE, "label": "Decline", "why": "no to every option; firstmate hears it with anything you type",
+                   "recommended": False, field: value(DECLINE)}]
+
+
+CHIP = re.compile(r'\[\{\{([^{}]*)\}\}\]\((\S+?)(?: "([^"]*)")?\)')
+ACTIONS = {
+    "resolve": ("Send firstmate to fix and reply", "it changes code where a thread is right, replies on each and resolves them"),
+    "fixci": ("Send firstmate to fix CI", "it reads the failing checks, repairs them and pushes"),
+    "merge": ("Merge it", "approvals and checks are in"),
+    "retire": ("Ask firstmate to retire it", "it checks nothing is unpushed first"),
+    "artifact": ("Open the artifact", "the scout's finished page"),
+    "report": ("Open the report", "the scout's written findings"),
+    "slack/hand": ("Hand it to firstmate", "it researches and drafts a reply for you to approve"),
+    "slack/act:done": ("Mark it done", "it leaves the board"),
+    "slack/act:skip": ("Skip it", "it leaves the board without an answer"),
+    "slack/act:undo": ("Put it back", "it returns to the open list"),
+    "seen": ("Mark as seen", "it leaves New for you"),
+    "pane": ("Open the worker's pane", "see what it is doing or waiting on"),
+    "edit": ("Open its worktree in the editor", ""),
+    "wtdiff": ("Show its live diff", "everything it changed against the base, pushed or not"),
+    "diff": ("Review the diff", ""),
+    "review-diff": ("Review it in Hunk", "the diff with an agent beside it"),
+    "start": ("Start the ticket", ""),
+}
+FIRST_CHOICE = ("resolve", "fixci", "merge", "retire", "artifact", "slack/hand")
+
+
+def board_item(title):
+    """An item as the board drew it: its text lines, its action chips and the section it sits under."""
+    want = re.sub(r"\s+", " ", title).strip()
+    for name in ("firstmate", "firstmate.work", "firstmate.tickets", "firstmate.outputs"):
+        got = subprocess.run(["rexpad", "--list", name, "get"], capture_output=True, text=True)
+        lines, section = got.stdout.split("\n"), ""
+        for i, line in enumerate(lines):
+            if line.startswith("# "):
+                section = re.sub(r"\s*(·.*|\{.*)$", "", line[2:]).strip()
+            m = re.match(r"^\s*(\* |- \[.\] )(.*)$", line)
+            if not m or not want or want not in board_plain(m[2]):
+                continue
+            out, chips = [], []
+            for sub in lines[i + 1:]:
+                t = sub.strip()
+                if not sub.startswith("  ") or t.startswith(("* ", "- [")):
+                    break
+                if t[:2] in ("| ", "> "):
+                    out.append(board_plain(t[2:]))
+                elif t[:2] == ": ":
+                    chips += [(c[1], c[2], c[3] or "") for c in CHIP.finditer(t)]
+            return {"lines": [ln for ln in out if ln], "chips": chips, "section": section}
+    return {"lines": [], "chips": [], "section": ""}
+
+
+def context_lines(title):
+    return board_item(title)["lines"]
+
+
+def item_call(spec, chips, title, ref, qid):
+    """A board-made card's choices: every action the item offers on the board, the one that settles it first and recommended."""
+    from fm_todo_action import ACT, act
+    from urllib.parse import parse_qs, urlsplit
+    choices, why_first = [], ""
+    if qid.startswith("pr:"):
+        why_first = pr_threads(spec, qid[3:])
+    for chip, url, tip in chips:
+        if not url.startswith(ACT + "/"):
+            if url.startswith("https://") and "magenta." not in chip:
+                host = urlsplit(url).netloc
+                where = "Jira" if "atlassian" in host else "Slack" if "slack" in host else "GitHub" if "github" in host else host
+                choices.append(("open", f"Open it in {where}", "", url))
+            continue
+        parts = urlsplit(url)
+        path = parts.path.strip("/")
+        if path == "chat":
+            continue
+        op = (parse_qs(parts.query).get("op") or [""])[0]
+        known = ACTIONS.get(f"{path}:{op}" if op else path)
+        tip = re.sub(r"^\[.\]\s*", "", tip)
+        label, why = known or (re.sub(r"(:[a-z]*[!.]?)$", "", chip).rsplit(" ", 1)[0].capitalize(), tip)
+        choices.append((path, label, why, url))
+    if qid.startswith("jira:"):
+        about = f"{title} ({ref})" if ref else title
+        choices.append(("tell", "Have firstmate draft a reply", "it reads the ticket and proposes one for you to approve; nothing is posted",
+                        act("tell", text=f"Captain, about {about}: read the thread and draft a reply for my approval. Post nothing.")))
+    if not choices:
+        return
+    best = next((c for want in FIRST_CHOICE for c in choices if c[0] == want), choices[0])
+    choices.sort(key=lambda c: c is not best)
+    spec["callout"] = spec.get("callout") or {"label": "Your call", "text": "What do you want to do with this?"}
+    spec["rows"].append({"label": "Recommends", "text": best[1] + (f": {why_first or best[2]}" if why_first or best[2] else "")})
+    for n, (path, label, why, url) in enumerate(choices[:8]):
+        spec["options"].append({"key": str(n + 1), "label": label, "why": why, "recommended": n == 0, "url": url})
+
+
+THREADS = ("query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){reviewThreads(first:100){nodes{"
+           "isResolved isOutdated path line comments(first:30){nodes{author{login} bodyText}}}}}}}")
+
+
+def open_threads(repo, number):
+    owner, _, name = repo.partition("/")
+    env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
+    try:
+        got = subprocess.run(["gh", "api", "graphql", "-f", f"query={THREADS}", "-f", f"o={owner}", "-f", f"n={name}", "-F", f"p={number}"],
+                             capture_output=True, text=True, timeout=8, env=env)
+        nodes = json.loads(got.stdout)["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"]
+    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+        return []
+    return [n for n in nodes if not n.get("isResolved") and (n.get("comments") or {}).get("nodes")]
+
+
+def short(text, limit):
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
+def pr_threads(spec, pr):
+    """Each open review thread on your PR as a section of the card; returns why sending firstmate is the pick."""
+    repo, _, number = pr.partition("#")
+    try:
+        with open(os.path.join(LIBRARY, "my-prs.json")) as f:
+            mine = any(f"{r.get('repo')}#{r.get('number')}" == pr for r in json.load(f) if isinstance(r, dict))
+    except (OSError, ValueError):
+        mine = False
+    threads = open_threads(repo, number) if mine and number.isdigit() else []
+    if not threads:
+        return ""
+    stale = sum(1 for t in threads if t.get("isOutdated"))
+    for n, t in enumerate(threads[:8], 1):
+        notes = t["comments"]["nodes"]
+        who = lambda c: "@" + ((c.get("author") or {}).get("login") or "someone")
+        where = (t.get("path") or "conversation").rsplit("/", 1)[-1] + (f":{t['line']}" if t.get("line") else "")
+        label = f"Thread {n} · {who(notes[0])} · {where}" + (" · code changed since" if t.get("isOutdated") else "")
+        text = short(notes[0].get("bodyText"), 420)
+        if len(notes) > 1:
+            text += f" · {len(notes) - 1} more, last from {who(notes[-1])}: {short(notes[-1].get('bodyText'), 160)}"
+        spec["sections"].append({"label": label, "text": text})
+    count = f"{len(threads)} review thread{'s' if len(threads) > 1 else ''}"
+    spec["callout"] = {"label": "Your call", "text": f"{count} on #{number} are open and nobody is answering them. Who handles them?"}
+    return (f"all {stale} sit on code that has changed since, so most need a reply and a resolve, not new code" if stale == len(threads)
+            else "it reads each thread, fixes what is right, replies and resolves")
 
 
 LIBRARY = os.path.expanduser("~/.local/state/lavish-library")
@@ -337,26 +516,6 @@ def card_send(title, ref, qid):
     if item and item["question"]:
         return act("answer", qid=qid, fp=item["fp"], letter="")
     return act("say", title=title, ref=ref)
-
-
-def context_lines(title):
-    want = re.sub(r"\s+", " ", title).strip()
-    for name in ("firstmate", "firstmate.work", "firstmate.tickets", "firstmate.outputs"):
-        got = subprocess.run(["rexpad", "--list", name, "get"], capture_output=True, text=True)
-        lines = got.stdout.split("\n")
-        for i, line in enumerate(lines):
-            m = re.match(r"^\s*(\* |- \[.\] )(.*)$", line)
-            if not m or want not in board_plain(m[2]):
-                continue
-            out = []
-            for sub in lines[i + 1:]:
-                t = sub.strip()
-                if not sub.startswith("  ") or t.startswith(("* ", "- [")):
-                    break
-                if t[:2] in ("| ", "> "):
-                    out.append(board_plain(t[2:]))
-            return [ln for ln in out if ln]
-    return []
 
 
 def board_plain(s):

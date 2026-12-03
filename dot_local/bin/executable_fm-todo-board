@@ -372,6 +372,8 @@ def ask_lines(it, item, b):
     done = sent.get("fp") == item["fp"]
     label = next((o["label"] for o in item["options"] if o["letter"] == item["recommend"]), "")
     call = f"| **Your call:** {defuse(item['question'])}" + (f" · recommends **({item['recommend']}) {defuse(label)}**" if label else "")
+    if len(item["calls"]) > 1:
+        call += f" · +{len(item['calls']) - 1} more question{'s' if len(item['calls']) > 2 else ''}"
     if sent and not done:
         call += f" · you answered {'(' + sent['letter'] + ')' if sent.get('letter') else ''} before it changed".replace("  ", " ")
     shown = [call]
@@ -487,6 +489,14 @@ def stalled_fix(it, b):
     return "/fixci?" in it["action"] and since is not None and datetime.now().timestamp() - since >= CI_GRACE
 
 
+def stalled_why(it, b):
+    number = it["pr"].partition("#")[2]
+    if "/resolve?" in it["action"]:
+        threads = b.my_prs.get(it["pr"], {}).get("threads_awaiting") or 0
+        return f"| {{{{needs you:yellow.}}}} {plural(str(threads), 'review thread')} open on #{number} and nobody is answering them · Resolve sends firstmate to fix and reply"
+    return f"| {{{{needs you:yellow.}}}} CI on #{number} is failing and no fix was sent · Fix CI sends firstmate to repair it"
+
+
 def approvals_short(pr, b):
     """How many more approvals your own open PR needs, else 0."""
     if pr not in b.my_prs:
@@ -505,7 +515,10 @@ def place(it, lv, b):
     if level == "Done":
         it["done"] = True
         return "done"
-    if level == "Blocked" or b.states.get(it["task"].get("block", "")) == "blocked" or stalled_fix(it, b):
+    if stalled_fix(it, b):
+        it["lines"].append(stalled_why(it, b))
+        return "needs"
+    if level == "Blocked" or b.states.get(it["task"].get("block", "")) == "blocked":
         return "needs"
     short = approvals_short(it["pr"], b)
     if it["call"] and not it["answered"] and short and re.search(r"merge", it["call"]["question"], re.I):
@@ -711,7 +724,10 @@ def my_pr_items(out, b):
             refs=([ticket_link(key)] if key else []) + bits[:1], chips=problems(bits[1:]) + (["{{draft:magenta.}}"] if draft else []),
             action=action, task=task, pr=name, key=key, owner=b.owner_of(key, name, repo_label(repo)), qid=f"pr:{name}",
             draft=draft, chat=(title, " · ".join(x for x in (key, f"PR #{number}") if x)))
-        out["needs" if not draft and stalled_fix(it, b) else "prs"].append(it)
+        stalled = not draft and stalled_fix(it, b)
+        if stalled:
+            it["lines"].append(stalled_why(it, b))
+        out["needs" if stalled else "prs"].append(it)
     today = datetime.now().astimezone().date()
     for pr in b.merged:
         name = f"{pr.get('repo')}#{pr.get('number')}"

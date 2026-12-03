@@ -125,6 +125,12 @@ def run(path, q):
         return task(path, q)
     if path == "answer":
         return fm_todo_ask.answer(q["qid"], q["fp"], q.get("letter", ""), os.environ.get("REXPAD_NOTE", ""))
+    if path == "answers":
+        letters = [x for x in os.environ.get("REXPAD_PICKS", "").split(",") if x]
+        return fm_todo_ask.answer_all(q["qid"], q["fp"], letters, os.environ.get("REXPAD_NOTE", ""))
+    if path == "tell":
+        note = " ".join(os.environ.get("REXPAD_NOTE", "").split())
+        return fm_todo_ask.send(q["text"] + (f" Also: {note}" if note else ""))
     if path == "say":
         note = " ".join(os.environ.get("REXPAD_NOTE", "").split())
         if note:

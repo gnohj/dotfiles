@@ -191,9 +191,33 @@ viewer_open() {
   return 1
 }
 
+status_refuse() {
+  cat >&2 <<EOF
+fm-todo status: $1
+Post your own lines, one per open item, written fresh each time. Never pipe fm-todo print back in.
+  🔴 1. **web** - IHRWEB-123 PR #45: what is wrong, in the captain's words
+  > what happened and what you already tried, one or two lines
+  > Your call: the one question he has to answer
+  > (a) first option - what it costs or changes
+  > (b) second option - what it costs or changes
+  > Recommend (a): why
+Levels: 🔴 blocked · 🟡 needs the captain's call · ♻️ in progress · 🟢 waiting on others · ✅ done.
+Every 🔴 and 🟡 line carries "> " context saying what it needs from him. A decision also carries "> Your call:", lettered options and "> Recommend". Two or three options, exactly one recommended; the card adds Decline itself. Several questions on one item: repeat the "> Your call:" block, each with its own options and Recommend. If an item has any next step for him, even an optional one, it is a 🟡 with a call.
+EOF
+  exit 2
+}
+
 status() {
   local raw list
   raw=$(cat)
+  printf '%s\n' "$raw" | grep -qE '^(# |- \[[ x~]\] )|fm-todo\.invalid' && status_refuse "that is the board's own printout, which drops every line and call of yours"
+  printf '%s\n' "$raw" | grep -qE '^[[:space:]]*(🔴|🟡|♻|🟢|✅)[^0-9]*[0-9]+\.' || status_refuse "no status lines on stdin"
+  local parsed bare loose
+  parsed=$(printf '%s\n' "$raw" | python3 "$HOME/.local/bin/fm_todo_ask.py" parse)
+  bare=$(jq -r '[.[] | select((.level == "🔴" or .level == "🟡") and (.details | length) == 0) | .number] | join(", ")' <<<"$parsed")
+  [ -z "$bare" ] || status_refuse "line $bare is 🔴 or 🟡 with no \"> \" context saying what it needs from the captain"
+  loose=$(jq -r '[.[] | select(any(.calls[]; (.options | length) < 2 or (.options | length) > 3 or .recommend == "")) | .number] | join(", ")' <<<"$parsed")
+  [ -z "$loose" ] || status_refuse "the call on line $loose needs two or three lettered options and a \"> Recommend (x): why\" naming one of them; the card adds Decline itself"
   mkdir -p "$STATE_DIR"
   TASKS=$(task_kinds; fm_mate_row)
   printf '%s\n' "$TASKS" >"$TASKS_FILE"
