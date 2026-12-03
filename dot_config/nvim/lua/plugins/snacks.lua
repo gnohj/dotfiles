@@ -687,9 +687,17 @@ return {
     {
       "<leader>sg",
       function()
-        Snacks.picker.grep()
+        require("seeker").seek({ mode = "grep" })
       end,
-      desc = "Grep",
+      desc = "Grep (<C-e> toggles files)",
+    },
+    {
+      "<leader>sw",
+      function()
+        require("seeker").seek({ mode = "grep_word" })
+      end,
+      mode = { "n", "x" },
+      desc = "Grep word or selection (<C-e> toggles files)",
     },
     -- File pickers handed off to fff.nvim (see lua/plugins/fff.lua).
     -- To revert: delete fff.lua and uncomment the blocks below.
@@ -715,25 +723,17 @@ return {
     {
       "<leader>fF",
       function()
-        Snacks.picker.smart({
-          title = "Files",
-          multi = { "buffers", "recent", "files" },
-          format = "file",
-          hidden = false,
-          ignored = false,
-          matcher = {
-            cwd_bonus = true,
-            frecency = true,
-            sort_empty = true,
-          },
-          filter = { cwd = true },
-          transform = "unique_file",
-          win = {
-            preview = { wo = { number = false, relativenumber = false } },
+        require("seeker").seek({
+          mode = "files",
+          picker_opts = {
+            matcher = { cwd_bonus = true, frecency = true },
+            win = {
+              preview = { wo = { number = false, relativenumber = false } },
+            },
           },
         })
       end,
-      desc = "Find Files (frecency)",
+      desc = "Find Files (<C-e> toggles grep)",
     },
     {
       "<leader>fr",
