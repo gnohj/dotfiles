@@ -258,11 +258,31 @@ function M.setup()
       end
       if session == nil then error("kb_open_tab: no bridge session") end
       c.fail(select(2, rex.call("session.attach", { session_id = session })))
-      c.fail(select(2, rex.session.new_window{
+      local view, view_err = rex.call("session.view", { session_id = session })
+      c.fail(view_err)
+      local showing
+      for _, w in ipairs(view.windows or {}) do
+        if w.window_id == view.active_window_id then
+          local size = rex.block.call(c.TERM, "size", { session_id = session, block_id = w.focused_block_id })
+          for _, cl in ipairs((rex.call("client.list") or {}).clients or {}) do
+            if size ~= nil and cl.client_id == size.owner and cl.connection_state == "connected" then showing = cl.client_id end
+          end
+        end
+      end
+      -- Server-side focus alone leaves the app on the old tab with its keys dead, so the app showing the bridge selects the new tab itself.
+      local created, err = rex.session.new_window{
         session_id = session,
-        focus = true,
+        focus = showing == nil,
         layout = rex.layout.block{ flavor = c.SHELL, options = { command = { "/bin/zsh", "-c", 'KB_NO_MAIN=1 exec kb "$0"', args.url } } },
-      }))
+      }
+      c.fail(err)
+      if showing ~= nil then
+        c.fail(select(2, rex.call("client.perform", {
+          client_id = showing,
+          action = "session.select",
+          args = { session_id = session, window_id = created.window_id },
+        })))
+      end
     end,
   }
 
