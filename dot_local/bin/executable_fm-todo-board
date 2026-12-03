@@ -453,6 +453,7 @@ def asks_question(it):
 
 CI_FAIL_FILE = os.path.expanduser("~/.local/state/rexpad/firstmate.cifail.json")
 CI_GRACE = 15 * 60
+JIRA_GRACE = 15 * 60
 
 
 def ci_failing_since(status, mine):
@@ -1024,7 +1025,8 @@ def scout_items(out, b):
 def jira_items(out):
     """Comments and status moves others made on your tickets, from the Library's Jira activity, under New for you."""
     state = load("jira-activity.json", {})
-    if state.get("error"):
+    since = datetime.now().timestamp() - int(state.get("checked") or 0)
+    if state.get("error") and since >= JIRA_GRACE:
         out["needs"].append(new_item(
             title="Jira stopped answering the Library", badge="{{jira:blue}}", custom=True,
             lines=[f"| {{{{{outside(str(state['error']))}:red.}}}}",
