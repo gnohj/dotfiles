@@ -250,7 +250,19 @@ action_fn() {
 run_action() {
   local fn="$1"
   shift
+  aim_at_front_rex
   "$fn" "$@"
+}
+
+# The kitty quake runs outside Rex, so each action targets the session and pane the Rex app shows.
+aim_at_front_rex() {
+  [ -z "${REX_BLOCK:-}" ] && [ "$(active_mux)" = rex ] || return 0
+  unset REX_SESSION LAUNCHER_FRONT_CWD
+  local rex front
+  rex=$(rex_bin) || return 0
+  front=$("$rex" --autostart=false do "$HOME/.local/bin/mux/rex/rex-front-pane.lua" 2>/dev/null) || return 0
+  [ -n "$front" ] || return 0
+  export REX_SESSION="${front%%$'\t'*}" LAUNCHER_FRONT_CWD="${front#*$'\t'}"
 }
 
 # Run a chosen leaf. $1=prefix $2=label $3=leaf_handler.
@@ -482,7 +494,7 @@ aliases_menu() {
 
 # The focused Rex block's cwd; empty lets callers fall back to $PWD.
 rex_focused_cwd() {
-  [ -n "${REX_BLOCK:-}" ] || return 1
+  [ -n "${REX_BLOCK:-}" ] || { [ -n "${LAUNCHER_FRONT_CWD:-}" ] && printf '%s' "$LAUNCHER_FRONT_CWD"; return; }
   command -v jq >/dev/null 2>&1 || return 1
   local rex block
   rex=$(rex_bin) || return 1
