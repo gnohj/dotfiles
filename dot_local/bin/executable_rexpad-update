@@ -25,7 +25,7 @@ capture() {
   git rev-parse --verify --quiet "refs/heads/$branch" >/dev/null || fail "no $branch branch to capture"
   local base src
   base=$(chezmoi source-path) && [ -n "$base" ] || fail "chezmoi source-path failed"
-  src="$base/dot_local/share/rexpad/patches"
+  src="$base/dot_local/share/rexpad/exact_patches"
   mkdir -p "$src" || fail "cannot create $src"
   rm -f "$src"/*.patch
   git format-patch --quiet --no-signature -o "$src" "origin/main..$branch" || fail "format-patch failed"
@@ -38,9 +38,10 @@ capture() {
 cd "$repo" || fail "cannot enter $repo"
 
 git fetch --quiet origin || fail "fetch failed"
-[ -z "$(git status --porcelain)" ] || fail "$repo has uncommitted changes; left untouched"
+require_clean() { [ -z "$(git status --porcelain)" ] || fail "$repo has uncommitted changes; left untouched"; }
 
 if ! git rev-parse --verify --quiet "refs/heads/$branch" >/dev/null; then
+  require_clean
   compgen -G "$patches/*.patch" >/dev/null || fail "no $branch branch and no patches in $patches; run chezmoi apply, or capture them on a machine that has the branch"
   printf '\033[36m==> rexpad: create %s from upstream plus %s\033[0m\n' "$branch" "$patches"
   git checkout --quiet -b "$branch" origin/main || fail "cannot create $branch"
@@ -52,6 +53,7 @@ if git merge-base --is-ancestor origin/main HEAD && [ "$(cat "$stamp" 2>/dev/nul
   check_series
   exit 0
 fi
+require_clean
 
 printf '\033[36m==> rexpad: rebase local patches onto upstream and rebuild\033[0m\n'
 if ! git merge-base --is-ancestor origin/main HEAD; then
