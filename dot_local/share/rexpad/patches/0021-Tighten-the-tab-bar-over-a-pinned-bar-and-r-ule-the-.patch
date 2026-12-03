@@ -1,4 +1,4 @@
-From 198c30c03eb2db13eeeffa0ec7d5f788b1eb8798 Mon Sep 17 00:00:00 2001
+From 5bf9a6a6d6c9654fd94cc3a950d620b652e548e8 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 11:24:45 -0600
 Subject: [PATCH 21/56] Tighten the tab bar over a pinned bar and r ule the bar

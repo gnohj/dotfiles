@@ -1,4 +1,4 @@
-From d5ef6e4fa1f1c879cd3985fabdb5fe2df8a380d8 Mon Sep 17 00:00:00 2001
+From 74a8c09582a12f93cfc7e51684d511cd93752170 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 14:37:47 -0600
 Subject: [PATCH 33/56] Theme-derived row rules and a brighter themed cursor

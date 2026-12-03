@@ -1,4 +1,4 @@
-From 1f440085460c1a13c87421c4b8e92b096c3f2000 Mon Sep 17 00:00:00 2001
+From da6cda1f83dd5d61debdb240c852189d29dbabda Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Mon, 9 Nov 2026 21:38:39 -0600
 Subject: [PATCH 15/56] Pass the fork's zoom, fade and open settings to the

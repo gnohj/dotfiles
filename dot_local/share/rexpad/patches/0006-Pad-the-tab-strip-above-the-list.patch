@@ -1,4 +1,4 @@
-From cddf23407675f867cf3cd33bbf66270ebedae102 Mon Sep 17 00:00:00 2001
+From 1b02ecfda97ca3296a11dcbc35f7dfef85d6c5fe Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Fri, 6 Nov 2026 09:50:52 -0600
 Subject: [PATCH 06/56] Pad the tab strip above the list

@@ -1,4 +1,4 @@
-From fbc0d235bbf6ba2f3c6b7d5b7b0316c0c689be1f Mon Sep 17 00:00:00 2001
+From d5aed99c183a76b04da06ff184c71bd46ff79533 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 11:32:53 -0600
 Subject: [PATCH 23/56] Draw top pinned bars inside the tab strip and trim its

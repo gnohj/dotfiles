@@ -1,4 +1,4 @@
-From 51cbdea8255b39de66a09b378224a3586457e333 Mon Sep 17 00:00:00 2001
+From edfdee5fe37627036e2a4ef55d52577f03ae6c4e Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 11:38:16 -0600
 Subject: [PATCH 24/56] Keep the scroll on list changes, draw top pins inside

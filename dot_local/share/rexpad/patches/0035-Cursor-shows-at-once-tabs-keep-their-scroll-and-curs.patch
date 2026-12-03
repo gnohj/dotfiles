@@ -1,4 +1,4 @@
-From 24ea88597c768ab00cd965f843fbf4159ea3b3b7 Mon Sep 17 00:00:00 2001
+From 6f91def93e6383b666d65de37e7f66ca7857af36 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 14:45:16 -0600
 Subject: [PATCH 35/56] Cursor shows at once; tabs keep their scroll and cursor
