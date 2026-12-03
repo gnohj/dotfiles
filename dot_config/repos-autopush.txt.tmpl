@@ -31,7 +31,9 @@
 ~/Developer/dotfiles-work
 ~/Developer/fm-compass
 ~/Developer/gnohj.net
+{{- if eq .chezmoi.os "darwin" }}
 ~/Developer/wallpapers
+{{- end }}
 # vps-linux-provision: autopushed from both sides. Both machines edit it, and the
 # script pulls --rebase before pushing, so the VPS is no longer read-only for it.
 ~/Developer/vps-linux-provision
