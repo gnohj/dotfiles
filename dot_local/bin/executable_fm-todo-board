@@ -1263,7 +1263,7 @@ def tickets_tab(b):
             if state := b.states.get(task.get("block", "")):
                 label = {"done": "idle", "blocked": "needs you"}.get(state, state)
                 chips.append(f"{{{{{label}:{'red' if state in ('blocked', 'error') else 'cyan'}.}}}}")
-            extra = [] if task or pr or key not in {t.get("key") for t in b.tickets} else [link("{{start:green}}", act("start", key=key), f"Start {key}? Firstmate dispatches a crewmate.")]
+            extra = [] if task or pr or key not in {t.get("key") for t in b.tickets} else [link("{{start:green}}", act("start", key=key), f"[s] Start {key}? Firstmate dispatches a crewmate.")]
             it = new_item(title=summary, glyph=crew_mark(task), badge="{{merged:green}}" if pr and pr not in b.my_prs and not task else "", refs=[ticket_link(key)] + ([pr_link(*pr.partition("#")[::2])] if pr else []),
                           chips=chips, task=task, pr=pr, key=key, extra=extra, chat=(summary, key), done=t.get("category") == "done",
                           owner=b.owner_of(key, pr, comps[0] if comps else ""))
