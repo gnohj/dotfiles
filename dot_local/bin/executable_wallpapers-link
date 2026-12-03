@@ -1,52 +1,88 @@
 #!/usr/bin/env bash
-# Points ~/Pictures/wallpapers at the private gnohj/wallpapers clone, first folding a real folder's images into it by content so nothing is lost or duplicated.
+# Points ~/Pictures/wallpapers and the generated colorschemes at the private gnohj/wallpapers clone, first folding this Mac's own copies into it by content so nothing is lost or duplicated.
 set -euo pipefail
+[[ "$OSTYPE" == darwin* ]] || exit 0
 
 repo="$HOME/Developer/wallpapers"
 link="$HOME/Pictures/wallpapers"
+list="$HOME/.config/colorscheme/list"
+schemes="$repo/schemes"
 
 [ -d "$repo/.git" ] || exit 0
-[ -L "$link" ] && [ "$(readlink "$link")" = "$repo" ] && exit 0
-mkdir -p "$(dirname "$link")"
-[ -L "$link" ] && rm "$link"
 
-if [ -d "$link" ]; then
-  known=$(mktemp)
-  trap 'rm -f "$known"' EXIT
-  for f in "$repo"/*; do
-    [ -f "$f" ] && git hash-object "$f" >>"$known"
-  done
-  added=0 skipped=0 kept=0
-  for src in "$link"/*; do
-    [ -e "$src" ] || continue
-    if [ ! -f "$src" ]; then
-      kept=$((kept + 1))
-      continue
+link_folder() {
+  [ -L "$link" ] && [ "$(readlink "$link")" = "$repo" ] && return 0
+  mkdir -p "$(dirname "$link")"
+  [ -L "$link" ] && rm "$link"
+  if [ -d "$link" ]; then
+    local known added=0 skipped=0 kept=0 src hash name dest stem ext backup width
+    known=$(mktemp)
+    for f in "$repo"/*; do
+      [ -f "$f" ] && git hash-object "$f" >>"$known"
+    done
+    for src in "$link"/*; do
+      [ -e "$src" ] || continue
+      width=$(sips -g pixelWidth "$src" 2>/dev/null | awk '/pixelWidth/ {print $2}')
+      if [ ! -f "$src" ] || [ "${width:-0}" -lt 3840 ]; then
+        kept=$((kept + 1))
+        continue
+      fi
+      hash=$(git hash-object "$src")
+      if grep -qx "$hash" "$known"; then
+        skipped=$((skipped + 1))
+        continue
+      fi
+      name=${src##*/}
+      dest="$repo/$name"
+      if [ -e "$dest" ]; then
+        stem=${name%.*} ext=${name##*.}
+        [ "$stem" = "$name" ] && dest="$repo/$name-${hash:0:7}" || dest="$repo/$stem-${hash:0:7}.$ext"
+      fi
+      cp -p "$src" "$dest"
+      printf '%s\n' "$hash" >>"$known"
+      added=$((added + 1))
+    done
+    rm -f "$known"
+    if [ "$kept" -gt 0 ]; then
+      backup="$link.pre-sync-$(date +%Y%m%d%H%M%S)"
+      mv "$link" "$backup"
+      echo "wallpapers: $kept entries under 4K or not images kept in $backup"
+    else
+      rm -rf "$link"
     fi
-    hash=$(git hash-object "$src")
-    if grep -qx "$hash" "$known"; then
-      skipped=$((skipped + 1))
-      continue
-    fi
-    name=${src##*/}
-    dest="$repo/$name"
-    if [ -e "$dest" ]; then
-      stem=${name%.*} ext=${name##*.}
-      [ "$stem" = "$name" ] && dest="$repo/$name-${hash:0:7}" || dest="$repo/$stem-${hash:0:7}.$ext"
-    fi
-    cp -p "$src" "$dest"
-    printf '%s\n' "$hash" >>"$known"
-    added=$((added + 1))
-  done
-  if [ "$kept" -gt 0 ]; then
-    backup="$link.pre-sync-$(date +%Y%m%d%H%M%S)"
-    mv "$link" "$backup"
-    echo "wallpapers: $kept non-image entries kept in $backup"
-  else
-    rm -rf "$link"
+    echo "wallpapers: $added added to $repo, $skipped already there"
   fi
-  echo "wallpapers: $added added to $repo, $skipped already there"
-fi
+  ln -s "$repo" "$link"
+  echo "wallpapers: $link -> $repo"
+}
 
-ln -s "$repo" "$link"
-echo "wallpapers: $link -> $repo"
+link_schemes() {
+  local f s t dest
+  mkdir -p "$list" "$schemes"
+  for f in "$list"/*-colors.sh; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    grep -q '^# Generated from .* by theme-from-wallpaper\.$' "$f" || continue
+    dest="$schemes/${f##*/}"
+    if [ ! -e "$dest" ]; then
+      mv "$f" "$dest"
+    elif cmp -s "$f" "$dest"; then
+      rm "$f"
+    else
+      echo "wallpapers: kept local ${f##*/}, it differs from the synced copy"
+      continue
+    fi
+    ln -s "$dest" "$f"
+  done
+  for s in "$schemes"/*-colors.sh; do
+    [ -f "$s" ] || continue
+    t="$list/${s##*/}"
+    if [ -L "$t" ]; then
+      [ "$(readlink "$t")" = "$s" ] || ln -sfn "$s" "$t"
+    elif [ ! -e "$t" ]; then
+      ln -s "$s" "$t"
+    fi
+  done
+}
+
+link_folder
+link_schemes

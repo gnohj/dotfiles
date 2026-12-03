@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generate a colorscheme list file from a wallpaper image.
 
-  theme-from-wallpaper <image>   write ~/.config/colorscheme/list/<name>-colors.sh, print its file name
-  theme-from-wallpaper --unused  list wallpapers in ~/Pictures/wallpapers and ~/Documents/Pictures/wallpapers that no scheme uses yet
+  theme-from-wallpaper <image>   write <name>-colors.sh into ~/Pictures/wallpapers/schemes, link it into ~/.config/colorscheme/list, print its file name
+  theme-from-wallpaper --unused  list wallpapers in ~/Pictures/wallpapers that no scheme uses yet
   theme-from-wallpaper --regenerate  rewrite every generated scheme from its wallpaper, after a change to this generator
   theme-from-wallpaper --online  suggest three 5K wallpapers from Unsplash as "label<TAB>preview image" rows; passing a preview image as <image> downloads the full one into ~/Pictures/wallpapers first
 
@@ -22,7 +22,8 @@ import urllib.parse
 
 HOME = os.path.expanduser("~")
 LIST = os.path.join(HOME, ".config/colorscheme/list")
-WALLPAPERS = (os.path.join(HOME, "Pictures/wallpapers"), os.path.join(HOME, "Documents/Pictures/wallpapers"))
+WALLPAPERS = (os.path.join(HOME, "Pictures/wallpapers"),)
+SCHEMES = os.path.join(WALLPAPERS[0], "schemes")
 IMAGES = (".jpg", ".jpeg", ".png", ".webp", ".avif")
 CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache"), "theme-from-wallpaper")
 SUGGESTIONS = os.path.join(CACHE, "suggestions")
@@ -375,11 +376,17 @@ def main():
     if os.path.basename(image) in scheme_wallpapers():
         sys.exit(f"A scheme already uses {image}; pick it from the theme list instead.")
     slug = re.sub(r"[^a-z0-9]+", "-", os.path.splitext(os.path.basename(image))[0].lower()).strip("-") or "wallpaper"
-    target = os.path.join(LIST, slug + "-colors.sh")
-    if os.path.exists(target):
-        sys.exit(f"{target} already exists.")
-    write(image, target)
-    print(os.path.basename(target))
+    name = slug + "-colors.sh"
+    target = os.path.join(LIST, name)
+    stored = os.path.join(os.path.realpath(SCHEMES), name)
+    for path in (target, stored):
+        if os.path.lexists(path):
+            sys.exit(f"{path} already exists.")
+    os.makedirs(os.path.dirname(stored), exist_ok=True)
+    os.makedirs(LIST, exist_ok=True)
+    write(image, stored)
+    os.symlink(stored, target)
+    print(name)
 
 if __name__ == "__main__":
     main()

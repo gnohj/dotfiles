@@ -370,10 +370,11 @@ git clone git@github.com:gnohj/dotfiles.git ~/projects/dotfiles
 
 ### Wallpapers
 
-Automated: wallpapers live in the private `gnohj/wallpapers` repo, which `update` clones to `~/Developer/wallpapers`.
-`wallpapers-link` then points `~/Pictures/wallpapers` at the clone.
-A machine that already had its own `~/Pictures/wallpapers` folder has its images merged into the repo by content: identical images are skipped and a same-named different image gets a hash suffix.
-Autopush commits new wallpapers, so the other machines get them on their next `up`.
+Automated, macOS only: wallpapers and their generated colorschemes live in the private `gnohj/wallpapers` repo, which `update` clones to `~/Developer/wallpapers`.
+`wallpapers-link` then points `~/Pictures/wallpapers` at the clone and links each `schemes/*-colors.sh` into `~/.config/colorscheme/list`.
+A Mac that already had its own `~/Pictures/wallpapers` folder has its 4K-or-larger images merged into the repo by content: identical images are skipped, a same-named different image gets a hash suffix, and anything under 4K stays in a dated `.pre-sync-` backup.
+Its own generated schemes move into the repo too, unless a different scheme of the same name is already there.
+Autopush commits new wallpapers and schemes, so the other Mac gets them on its next `up`.
 
 ---
 
