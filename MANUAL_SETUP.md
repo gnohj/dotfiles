@@ -368,34 +368,12 @@ git clone git@github.com:gnohj/dotfiles.git ~/projects/dotfiles
 
 ---
 
-### Migrate Wallpapers from iCloud
+### Wallpapers
 
-**Cannot be automated**: Large binary files not suitable for git storage
-
-If you sync wallpapers via iCloud Drive, create a local copy:
-
-```bash
-# Copy wallpapers from iCloud to local Pictures folder
-# iCloud path: ~/Library/Mobile Documents/com~apple~CloudDocs/Documents/Pictures/wallpapers
-# Local path: ~/Pictures/wallpapers
-
-# If wallpapers exist in iCloud:
-if [ -d "$HOME/Library/Mobile Documents/com~apple~CloudDocs/Documents/Pictures/wallpapers" ]; then
-  cp -r "$HOME/Library/Mobile Documents/com~apple~CloudDocs/Documents/Pictures/wallpapers" \
-        "$HOME/Pictures/wallpapers"
-  echo "✓ Wallpapers copied from iCloud to ~/Pictures/wallpapers"
-else
-  echo "⚠ iCloud wallpapers not found. Ensure iCloud Drive is synced."
-fi
-```
-
-**Alternative**: If wallpapers are already in `~/Pictures/wallpapers`, no action needed.
-
-**Why manual?**:
-
-- Wallpapers are large binary files (several MB each)
-- Not suitable for git repository storage
-- Better synced via iCloud Drive or copied manually per machine
+Automated: wallpapers live in the private `gnohj/wallpapers` repo, which `update` clones to `~/Developer/wallpapers`.
+`wallpapers-link` then points `~/Pictures/wallpapers` at the clone.
+A machine that already had its own `~/Pictures/wallpapers` folder has its images merged into the repo by content: identical images are skipped and a same-named different image gets a hash suffix.
+Autopush commits new wallpapers, so the other machines get them on their next `up`.
 
 ---
 

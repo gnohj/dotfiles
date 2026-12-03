@@ -113,7 +113,7 @@ if [[ "$OSTYPE" != darwin* ]]; then
 fi
 
 # owner/name slugs, not bare paths: firstmate, vision, i-have-adhd, ponytail, kittybrowser and rex-types are upstream clones, not gnohj repos.
-typeset -ga _update_repo_slugs=(gnohj/agents gnohj/baby-menu-sidebar gnohj/vps-linux-provision kunchenguid/firstmate kunchenguid/vision ayghri/i-have-adhd DietrichGebert/ponytail graiz/kittybrowser jocades/rex-types)
+typeset -ga _update_repo_slugs=(gnohj/agents gnohj/baby-menu-sidebar gnohj/vps-linux-provision gnohj/wallpaperskunchenguid/firstmate kunchenguid/vision ayghri/i-have-adhd DietrichGebert/ponytail graiz/kittybrowser jocades/rex-types)
 
 _update_summary_repos() {
   print -l "$HOME/.local/share/chezmoi" "$HOME/Developer/${(@)^_update_repo_slugs:t}"
@@ -280,6 +280,7 @@ update() {
   else
     print -P "%F{8}(skip git pulls - git not installed)%f"
   fi
+  [ -x "$HOME/.local/bin/wallpapers-link" ] && { "$HOME/.local/bin/wallpapers-link" || failed+=("wallpapers link"); }
   [ -x "$HOME/.local/bin/rexpad-update" ] && { "$HOME/.local/bin/rexpad-update" || failed+=("rexpad rebuild"); }
   [ -x "$HOME/.local/bin/rex-types-update" ] && { "$HOME/.local/bin/rex-types-update" || failed+=("rex types"); }
   [ -x "$HOME/.local/bin/sketchybar-update" ] && { "$HOME/.local/bin/sketchybar-update" || failed+=("sketchybar rebuild"); }
