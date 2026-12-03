@@ -14,8 +14,7 @@ Library/Containers/net.sonuscape.mouseless/Data/.mouseless
 .config/tmux/generate-status-right.sh
 .config/skhd/launcher-switcher.sh
 
-# Old "agent-sidebar" dashboard — superseded by the later dashboard work, now all retired.
-# These targets were dropped from the source; remove their deployed copies.
+# Old "agent-sidebar" dashboard, superseded by later dashboard work and all retired: dropped from the source, so remove the deployed copies.
 .local/bin/agent-sidebar
 .local/bin/agent-sidebar-launch
 .local/bin/agent-sidebar-dashboard.sh
@@ -33,8 +32,7 @@ Library/Containers/net.sonuscape.mouseless/Data/.mouseless
 # Pi loads the canonical shared skill from gnohj/agents; remove the stale standalone copy that causes a duplicate-name warning.
 .agents/skills/no-mistakes/SKILL.md
 
-# herdr helper scripts moved into .local/bin/mux/herdr/ (the folder can't be named
-# `herdr` — that's the herdr binary). Remove the flat copies so they don't shadow.
+# herdr helper scripts moved into .local/bin/mux/herdr/ (`herdr` itself is the binary's name); remove the flat copies so they don't shadow.
 .local/bin/hack-herdr-last-tab.sh
 .local/bin/hack-herdr-last-workspace.sh
 .local/bin/herdr-git-status.sh
@@ -85,11 +83,7 @@ Library/Containers/net.sonuscape.mouseless/Data/.mouseless
 # Superseded by dirty-repos, the scan dirty(), the picker and the sketchybar widget now share.
 .local/bin/dirty-repo-status
 
-# dev-context (local<->vps indicator + toggle + bare-`ssh` poller). Retired: a
-# menu-bar widget guessing the local/remote split from live ssh sessions is
-# redundant now that reaching another host is an explicit act, not ambient state.
-# Source and the two items/widgets/init.lua requires are gone; these are the
-# applied copies.
+# dev-context (local<->vps indicator, toggle, bare-`ssh` poller) retired: reaching another host is now an explicit act, so a widget guessing it from live ssh sessions is redundant; source and requires are gone, these are the applied copies.
 .config/sketchybar/items/widgets/dev_context.lua
 .config/sketchybar/items/widgets/dev_context_watch.lua
 .config/sketchybar/items/widgets/dev-context-lib.sh
@@ -97,9 +91,7 @@ Library/Containers/net.sonuscape.mouseless/Data/.mouseless
 .config/sketchybar/items/widgets/dev-context-click.sh
 .config/sketchybar/items/widgets/dev-context-watch.sh
 
-# The ssh/yazi/plain kitty quakes (cmd+rctrl+s/y/k). Retired: tmux-vs-herdr is
-# resolved at runtime by active_mux in launcher.sh, so a key per mux encoded nothing.
-# cmd+rctrl+r (the ql launcher quake) is the only one left.
+# The ssh/yazi/plain kitty quakes (cmd+rctrl+s/y/k) retired: launcher.sh's active_mux resolves the mux at runtime, so a key per mux encoded nothing; cmd+rctrl+r (the ql launcher quake) is the only one left.
 .config/skhd/kitty-ssh-quake.sh
 .config/skhd/kitty-yazi-quake.sh
 .config/skhd/kitty-quake.sh
@@ -110,14 +102,10 @@ Library/Containers/net.sonuscape.mouseless/Data/.mouseless
 # aic's config - the GitHub Models endpoint it names died 2026-07-30, and it holds a live gh token.
 .aicommitrc
 
-# The ~/Developer/firstmate-work -> firstmate link that gave the two firstmate sesh entries distinct
-# paths. Retired: the picker keys them on the sesh `name` now, so both entries point at the one code
-# root and the link has no reader left. chezmoi removes a symlink here as readily as a file.
+# The ~/Developer/firstmate-work -> firstmate link retired: the picker keys the two firstmate entries on `name` now, so both point at the one code root and the link has no reader; chezmoi removes a symlink here as readily as a file.
 Developer/firstmate-work
 
-# Pre-2026-05-15 copies in ~/scripts, orphaned when private_scripts/ was consolidated into
-# ~/.local/bin (87728e3); chezmoi never removed the deployed originals. By name only - anything
-# hand-placed in ~/scripts stays. agent-sidebar-dashboard.sh was retired, the rest are superseded.
+# Pre-2026-05-15 copies in ~/scripts, orphaned when private_scripts/ moved into ~/.local/bin (87728e3) and never removed; by name only, so anything hand-placed in ~/scripts stays.
 scripts/agent-sidebar-dashboard.sh
 scripts/aic-gitmoji.sh
 scripts/aic-plain.sh
@@ -347,3 +335,7 @@ scripts/open-tmux-attach.sh
 
 # rex-wait-size retired 2026-11-27: popups pass Rex the size their bounds come to, so no program starts at 80x24.
 .local/bin/mux/rex/rex-wait-size
+
+# Retired 2026-12-03: the Rex Quick Terminal is pinned to the top again and ~/.config/skhd/quick-terminal-bar.sh hides sketchybar under it and the kitty quake.
+.local/bin/mux/rex/rex-quick-terminal-place
+.local/bin/mux/rex/rex-quick-terminal-bar

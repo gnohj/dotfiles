@@ -3,14 +3,10 @@ cmd + shift - q : osascript -e 'tell application "System Events" to set frontApp
 cmd - m : :
 cmd - h : :
 cmd - 0x27 : ~/.local/bin/baby-menu-toggle
-# Global Kitty Quake Terminal — the launcher, running locally.
-# kitty and not ghostty: ghostty 1.3.1 rejects a right-ctrl chord outright (a
-# global:cmd+right_ctrl+<key> bind returns InvalidFormat), has no CLI for skhd to
-# toggle its quick terminal, and scopes `command` app-wide rather than per-quake.
-# kitty's quick-access takes an instance group + its own config and command, so
-# rctrl stays distinguishable.
+# Global kitty quake running the launcher locally; kitty not ghostty, since ghostty 1.3.1 rejects a right-ctrl chord (InvalidFormat), has no CLI to toggle its quick terminal, and scopes `command` app-wide, while kitty's quick-access takes its own instance group, config and command.
 cmd + rctrl - r : ~/.config/skhd/kitty-ql-quake.sh
-# cmd+ctrl+t is Rex's own Quick Terminal shortcut (a plain local shell); skhd leaves it alone.
+# cmd+ctrl+t is Rex's own Quick Terminal shortcut (a plain local shell); skhd passes it through and only hides sketchybar while it is open.
+cmd + ctrl - t -> : ~/.config/skhd/quick-terminal-bar.sh Rex
 
 # Needs to work local / remote
 rctrl - escape : ~/.local/bin/mux/shared/notify-idle-clear.sh # clear stuck banners + state (uname-branched: Darwin dismisses banners, Linux clears the marker)
