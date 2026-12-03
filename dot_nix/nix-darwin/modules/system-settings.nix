@@ -170,7 +170,6 @@ in
       "Workspace.appIcon" = "default";
       "Workspace.appIconVisibility" = "dockAndMenuBar";
       "Workspace.focusFollowsMouse" = true;
-      "Workspace.inactivePaneFadeMode" = "both";
       "Workspace.showsActivePaneBorder" = true;
       "Workspace.tintsPanesWithProgramBackground" = false;
       "Workspace.paneDensity" = "comfortable";
@@ -202,7 +201,6 @@ in
       "Workspace.terminalUseThemePalette" = false;
       "Workspace.experiments.usesNewQuickSwitcher" = true;
       # Quick Terminal (cmd+ctrl+t): a plain shell on this Mac, pinned to the top
-      "Workspace.experiments.isQuickTerminalEnabled" = true;
       "Workspace.quickTerminalPin" = "top";
       "Workspace.quickTerminalPinHeightPercent" = 26;
       "Workspace.quickTerminalToolbarBehavior" = "hidden";
