@@ -22,8 +22,12 @@ if [ "$#" != 1 ] || ! [[ "$1" =~ ^[0-9]+(\.[0-9]+)*((preview|alpha)[0-9]+|_g[0-9
 fi
 arch="$(uname -m)"
 server="$(sed -n 's/^Server *= *//p' /etc/pacman.d/rex.conf | head -n 1)"
-# Preview builds live in the preview repo beside the configured snapshot one.
-case "$1" in *preview*) server="${server/\/snapshot\//\/preview\/}" ;; esac
+# Preview and stable builds live in their own repos beside the configured snapshot one.
+case "$1" in
+  *preview*) server="${server/\/snapshot\//\/preview\/}" ;;
+  *alpha* | *_g*) ;;
+  *) server="${server/\/snapshot\//\/stable\/}" ;;
+esac
 conf="$(mktemp)"
 trap 'rm -f "$conf"' EXIT
 printf '[options]\nArchitecture = auto\nRemoteFileSigLevel = Required\n' >"$conf"

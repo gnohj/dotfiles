@@ -14,7 +14,9 @@ fi
 appcast=https://blob.superlogical.com/public/rex-app/snapshot-arm64/appcast.xml
 have=$(pacman -Q rex | awk '{ print $2 }')
 suffix=$(tailscale status --json 2>/dev/null | jq -r '.MagicDNSSuffix // empty' 2>/dev/null || true)
-valid_version() { [[ "$1" =~ ^[0-9]+(\.[0-9]+)*-(preview|alpha)\.[0-9]+$ ]]; }
+valid_version() { [[ "$1" =~ ^[0-9]+(\.[0-9]+)*(-(preview|alpha)\.[0-9]+)?$ ]]; }
+# A stable build carries no suffix and outranks its own previews, which plain sort -V puts the other way round.
+newest() { sed -E 's/^([0-9.]+)$/\1-stable.0/' | sort -uV | tail -n 1 | sed -E 's/-stable\.0$//'; }
 
 cast=
 fetch_cast() { [ -n "$cast" ] || cast=$(curl -fsSL --max-time 15 "$appcast"); }
@@ -35,7 +37,7 @@ while IFS=$'\t' read -r label app; do
       version=$(version_of "$build")
       ;;
     *)
-      # Since Mac preview.34 a preview app reports only its own version, never the server it ships, so that Mac's server is asked.
+      # Since Mac preview.34 a preview or stable app reports only its own version, never the server it ships, so that Mac's server is asked.
       [[ "$label" =~ ^[A-Za-z0-9-]+$ ]] && [ -n "$suffix" ] || { echo "rex-update: cannot reach $label's server to read the Rex it ships ($app)" >&2; continue; }
       version=$(rex --autostart=false -S "https://$label-rex.$suffix" --timeout 5s api call server.version </dev/null 2>/dev/null | jq -r '.rex_version // empty' 2>/dev/null)
       ;;
@@ -49,15 +51,15 @@ done <<<"$apps"
 
 [ "${#versions[@]}" -gt 0 ] || { echo "rex-update: no connected Mac app names a packaged Rex, rex stays at $have" >&2; exit 1; }
 # A just-updated Mac app reconnects before its old connection drops, and two Macs can trail each other, so follow the newest.
-version=$(printf '%s\n' "${versions[@]}" | sort -uV | tail -n 1)
+version=$(printf '%s\n' "${versions[@]}" | newest)
 [ "${#versions[@]}" -gt 1 ] && echo "rex-update: connected Mac apps ship $(printf '%s\n' "${versions[@]}" | sort -uV | paste -sd' ' -), following $version"
-[ -n "$cast" ] && [ "$(version_of "")" != "$version" ] && echo "rex-update: a newer Rex is out; Install Update in the Mac app and the next update brings the dev-box along"
-# Arch packages spell 0.1.0-preview.25 as 0.1.0preview25 (preview repo) and snapshots as 0.1.0alphaN (snapshot repo).
+[ -n "$cast" ] && [ "$(printf '%s\n%s\n' "$(version_of "")" "$version" | newest)" != "$version" ] && echo "rex-update: a newer Rex is out; Install Update in the Mac app and the next update brings the dev-box along"
+# Arch packages spell 0.1.0-preview.25 as 0.1.0preview25 (preview repo), snapshots as 0.1.0alphaN (snapshot repo) and a stable 1.0.1 as is (stable repo).
 pkg="$(sed -E 's/-(preview|alpha)\.([0-9]+)$/\1\2/' <<<"$version")-1"
 [ "$have" = "$pkg" ] && exit 0
 # Never downgrade: a server newer than the app still serves it, and the newer Mac may only be offline.
-installed=$(sed -E 's/^([0-9.]+)(preview|alpha)([0-9]+)-[0-9]+$/\1-\2.\3/' <<<"$have")
-if valid_version "$installed" && [ "$(printf '%s\n%s\n' "$installed" "$version" | sort -V | tail -n 1)" = "$installed" ]; then
+installed=$(sed -E 's/^([0-9.]+)(preview|alpha)([0-9]+)-[0-9]+$/\1-\2.\3/; s/^([0-9.]+)-[0-9]+$/\1/' <<<"$have")
+if valid_version "$installed" && [ "$(printf '%s\n%s\n' "$installed" "$version" | newest)" = "$installed" ]; then
   echo "rex-update: rex $have is newer than the connected Mac apps' $version, so it stays"
   exit 0
 fi
