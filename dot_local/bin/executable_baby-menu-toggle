@@ -32,9 +32,15 @@ error "baby-menu tray item is unavailable"
 APPLESCRIPT
 }
 
+# Sketchybar hides while the full-height sidebar is on screen; a cold start needs a longer wait for the window.
+bar_watcher="$HOME/.config/skhd/quick-terminal-bar.sh"
+
 if ! $running; then
+  "$bar_watcher" "Baby Menu Sidebar" 10 &
   exec /usr/bin/open --env BABY_MENU_OPEN_POPOVER_ON_START=1 -a "/Applications/Baby Menu Sidebar.app"
 fi
+
+"$bar_watcher" "Baby Menu Sidebar" &
 
 # SIGUSR2 toggles in-app in ~10ms; the System Events click below costs ~300ms and stays as the fallback.
 if pkill -USR2 -f -x '/Applications/Baby Menu Sidebar.app/Contents/MacOS/Baby Menu Sidebar' 2>/dev/null; then
