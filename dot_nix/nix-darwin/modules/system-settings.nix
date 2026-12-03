@@ -151,8 +151,20 @@ in
 
     # Rex UI prefs live here, not init.lua; app-owned state and darkThemeID (a per-import theme UUID) are left out on purpose
     CustomUserPreferences."com.superlogical.rex" = {
-      "Workspace.interfaceStyle" = "blendTheme";
+      # Classic keeps the theme background; Glass swaps it for a gray system material since 1.0.0-preview.1
+      "Workspace.interfaceStyle" = "useTheme";
       "Workspace.usesPaneGlass" = false;
+      "Workspace.experiments.isAdvancedAppearanceEnabled" = true;
+      "Workspace.usesAdvancedCustomization" = true;
+      "Workspace.windowTransparencyPercent" = 35;
+      "Workspace.windowBlurPercent" = 0;
+      "Workspace.windowSaturationPercent" = 100;
+      "Workspace.windowBrightnessPercent" = 0;
+      "Workspace.usesInactiveWindowStyles" = true;
+      "Workspace.experiments.reflectsHighlightedEdges" = true;
+      "Workspace.terminalUsesDisplayP3" = true;
+      "Workspace.inactivePaneSurfaceOpacity" = 0.85;
+      "Workspace.activePaneBorderOpacity" = 1.0;
       "Workspace.appearance" = "system";
       "Workspace.lightThemeID" = "merino-light";
       "Workspace.appIcon" = "default";
@@ -160,9 +172,8 @@ in
       "Workspace.focusFollowsMouse" = true;
       "Workspace.inactivePaneFadeMode" = "both";
       "Workspace.showsActivePaneBorder" = true;
-      "Workspace.usesStandardInactiveWindowPaneStyles" = true;
       "Workspace.tintsPanesWithProgramBackground" = false;
-      "Workspace.paneDensity" = "compact";
+      "Workspace.paneDensity" = "comfortable";
       "Workspace.showsPaneHeaders" = true;
       "Workspace.showsKeySequenceHints" = true;
       "Workspace.balancesSplitsOnCreation" = true;
