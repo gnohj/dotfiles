@@ -45,9 +45,12 @@ revert() {
 }
 
 # Kitty unicode placeholders are plain text cells, so fzf lays the image out like any line; returns 1 where the terminal cannot draw them.
+thumbable() {
+  case "${TERM_PROGRAM:-}${KITTY_WINDOW_ID:+kitty}" in rex | ghostty | *kitty) command -v kitten >/dev/null 2>&1 ;; *) return 1 ;; esac
+}
+
 thumb() {
-  case "${TERM_PROGRAM:-}${KITTY_WINDOW_ID:+kitty}" in rex | ghostty | *kitty) ;; *) return 1 ;; esac
-  [ "$3" -ge 3 ] && [ -f "$1" ] && command -v kitten >/dev/null 2>&1 || return 1
+  thumbable && [ "$3" -ge 3 ] && [ -f "$1" ] || return 1
   # The last icat line is a bare reset with no newline, which makes fzf draw a scroll marker; fold it into the line before.
   kitten icat --clear --transfer-mode=stream --unicode-placeholder --stdin=no --align=left --place="${2}x${3}@0x0" "$1" 2>/dev/null | sed '$d' | sed $'$s/$/\e[m/'
 }
@@ -55,7 +58,7 @@ thumb() {
 preview() {
   [ -f "$list/$1" ] || return 0
   . "$list/$1"
-  local live=OFF cols="${FZF_PREVIEW_COLUMNS:-60}" c
+  local live=OFF cols="${FZF_PREVIEW_COLUMNS:-60}" lines="${FZF_PREVIEW_LINES:-0}" used=7 c
   # With no named theme to return to, Esc could not undo a preview, so nothing is previewed.
   if [ ! -e "$state/live-off" ] && [ -s "$state/origin" ]; then
     live=ON
@@ -104,22 +107,26 @@ preview() {
   done
   printf '%s%*s\e[0m\n' "$B" $((cols > 33 ? cols - 33 : 0)) ''
   row "$T" ""
-  row "$F" " ~/.local/share/chezmoi " "$K" "main " "$S" "\$ " "$T" "git status " "$M" "-sb"
-  row "$T" ""
-  P=$B B=$C
-  row "$K" " fn " "$F" "apply" "$H" "(" "$U" "theme" "$H" ": " "$Y" "&Theme" "$H" ") -> " "$Y" "Result" "$H" "<()> {"
-  row "$K" "   let " "$U" "bg " "$H" "= " "$U" "theme" "$H" "." "$F" "color" "$H" "(" "$S" '"background"' "$H" "); " "$M" "// lookup"
-  row "$F" "   reload" "$H" "(" "$Y" "Surface" "$H" "::" "$U" "Ghostty" "$H" ", " "$N" "120" "$H" ")?;"
-  row "$H" " }"
-  B=$P
-  row "$T" ""
-  row "$S" " + foreground = ${gnohj_text:-$gnohj_color14}"
-  row "$R" " - background = $gnohj_color10"
-  row "$T" ""
+  # A short pane, such as the kitty quake, drops the sample text so the wallpaper still has room.
+  if [ "$lines" -ge 26 ] || [ ! -f "${wallpaper:-}" ] || ! thumbable; then
+    used=17
+    row "$F" " ~/.local/share/chezmoi " "$K" "main " "$S" "\$ " "$T" "git status " "$M" "-sb"
+    row "$T" ""
+    P=$B B=$C
+    row "$K" " fn " "$F" "apply" "$H" "(" "$U" "theme" "$H" ": " "$Y" "&Theme" "$H" ") -> " "$Y" "Result" "$H" "<()> {"
+    row "$K" "   let " "$U" "bg " "$H" "= " "$U" "theme" "$H" "." "$F" "color" "$H" "(" "$S" '"background"' "$H" "); " "$M" "// lookup"
+    row "$F" "   reload" "$H" "(" "$Y" "Surface" "$H" "::" "$U" "Ghostty" "$H" ", " "$N" "120" "$H" ")?;"
+    row "$H" " }"
+    B=$P
+    row "$T" ""
+    row "$S" " + foreground = ${gnohj_text:-$gnohj_color14}"
+    row "$R" " - background = $gnohj_color10"
+    row "$T" ""
+  fi
   row "$M" " live $live  " "$M" "(tab toggles)"
   row "$M" " wallpaper  " "$T" "${wallpaper##*/}"
 
-  thumb "$wallpaper" $((cols - 2)) $((${FZF_PREVIEW_LINES:-0} - 17))
+  thumb "$wallpaper" $((cols - 2)) $((lines - used))
 }
 
 case "${1:-}" in
