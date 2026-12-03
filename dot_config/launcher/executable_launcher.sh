@@ -137,7 +137,7 @@ SIMPLE_ACTIONS=(
 TOP_LEVEL_ORDER=(
   "cat:AI" "cat:OPEN" "cat:BROWSER"
   "simple:📦 Check Outdated Packages" "simple:🧹 Cleanup Logs" "simple:🌿 Copy Current Branch"
-  "simple:🔀 GitHub PRs" "simple:📋 Copy Pane Address"
+  "simple:🔀 GitHub PRs"
   "simple:🧼 Dirty Repos" "simple:🩺 Errors & Orphans" "simple:📈 Usage Report (cpu/mem)"
   "cat:FZF" "cat:SYNC" "cat:SYSTEM" "cat:THEMES"
   "simple:👻 Toggle Transparency" "cat:WORKTREES" "simple:🔃 Restart Launcher"
@@ -752,7 +752,7 @@ act_system_all() {
   SUDO_KEEPALIVE=$!
   trap 'kill "$SUDO_KEEPALIVE" 2>/dev/null' RETURN
 
-  echo "\n▶ [1/3] System Setup..."
+  printf '\n%s\n' "▶ [1/3] System Setup..."
   if [ -f "$HOME/.local/share/chezmoi/mac-setup.sh" ]; then
     (cd "$HOME/.local/share/chezmoi" && ./mac-setup.sh) ||
       echo "(mac-setup.sh exited non-zero — continuing)"
@@ -760,7 +760,7 @@ act_system_all() {
     echo "mac-setup.sh not found (skipping)"
   fi
 
-  echo "\n▶ [2/3] User Setup..."
+  printf '\n%s\n' "▶ [2/3] User Setup..."
   if [ -f "$HOME/.local/share/chezmoi/user-setup.sh" ]; then
     (cd "$HOME/.local/share/chezmoi" && ./user-setup.sh) ||
       echo "(user-setup.sh exited non-zero — continuing)"
@@ -768,19 +768,19 @@ act_system_all() {
     echo "user-setup.sh not found (skipping)"
   fi
 
-  echo "\n▶ [3/3] System Update — nix flake update + darwin-rebuild..."
+  printf '\n%s\n' "▶ [3/3] System Update — nix flake update + darwin-rebuild..."
   nix flake update --flake ~/.nix ||
     echo "(nix flake update failed — continuing)"
   sudo darwin-rebuild switch --flake ~/.nix#macbook_silicon ||
     echo "(darwin-rebuild failed — continuing)"
 
-  echo "\n▶ Reloading sketchybar..."
+  printf '\n%s\n' "▶ Reloading sketchybar..."
   /opt/homebrew/bin/sketchybar --reload 2>/dev/null ||
     sketchybar --reload 2>/dev/null ||
     echo "(sketchybar not running — skipped)"
 
-  echo "\n✓ All complete. Press any key to continue..."
-  read -k1
+  printf '\n%s\n' "✓ All complete. Press any key to continue..."
+  read -rsn1
 }
 
 # Unified cross-platform update. Delegates to the `up` function in zshrc so macOS
@@ -806,14 +806,14 @@ act_worktree_retry() { run_worktree_capture retry; }
 act_worktree_delete() { ~/.local/bin/worktree/wtrm; }
 
 act_outdated() {
-  zsh -c "source ~/.config/zshrc/.zshrc && outdated && echo '\nPress any key to continue...' && read -k1"
+  zsh -c "source ~/.config/zshrc/.zshrc 2>/dev/null; outdated; echo; echo 'Press any key to continue...'; read -k1"
 }
 
 act_cleanup_logs() {
   if [ -f "$HOME/.local/bin/cleanup-logs.sh" ]; then
     ~/.local/bin/cleanup-logs.sh
-    echo "\nLogs cleaned up. Press any key to continue..."
-    read -k1
+    printf '\n%s\n' "Logs cleaned up. Press any key to continue..."
+    read -rsn1
   else
     echo "cleanup-logs.sh not found"
     sleep 2
