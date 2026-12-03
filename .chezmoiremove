@@ -339,3 +339,6 @@ scripts/open-tmux-attach.sh
 # Retired 2026-12-03: the Rex Quick Terminal is pinned to the top again and ~/.config/skhd/quick-terminal-bar.sh hides sketchybar under it and the kitty quake.
 .local/bin/mux/rex/rex-quick-terminal-place
 .local/bin/mux/rex/rex-quick-terminal-bar
+
+# The tuxedo resume shim retired 2026-12-03: Rex detects a bare tuxedo itself (resume.trust detect).
+.local/bin/tuxedo

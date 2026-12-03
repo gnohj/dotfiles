@@ -11,17 +11,18 @@ local entry_aliases = require("entries").setup()
 local has_paste = require("paste").setup()
 require("worktrees").setup()
 
--- Program resume: what Rex may restart after a server restart (nvim reports itself; the rest report through rex-resume-report).
+-- Program resume: what Rex may restart after a server restart (nvim reports itself, tuxedo and gh-dash are detected; the rest report through rex-resume-report).
 if rex.set then
   rex.set("resume.trust.nvim", { command = { "nvim" }, flags = { ["--cmd"] = { "drop", values = 1 }, ["-c"] = { "keep", values = 1 } } })
   rex.set("resume.trust.nvim-session", { command = { "nvim", "-S", rex.match.under("~/.local/state/nvim/rex-resume") } })
-  rex.set("resume.trust.tuxedo", { command = { "tuxedo" } })
+  rex.set("resume.trust.tuxedo", { command = { "tuxedo" }, detect = true })
   rex.set("resume.trust.kb", { command = { "kb", "--resume", rex.match.uuid } })
-  rex.set("resume.trust.gh-dash", { command = { "gh-dash" } })
+  rex.set("resume.trust.gh-dash", { command = { "gh-dash" }, detect = true })
   rex.set("resume.trust.fm-todo", { command = { "fm-todo", "view" } })
   rex.set("resume.trust.hermes-container", { command = { "hermes-container" } })
   rex.set("resume.trust.mdd", { command = { "mdd", rex.match.under("~") } })
   rex.set("resume.trust.dev", { command = { "dev" }, dir = "~/Developer" })
+  rex.set("resume.trust.claude.env.FM_HOME", "keep")
   rex.set("resume.trust.pi", { command = { "pi", "--session", rex.match.under("~/.pi/agent/sessions") } })
 end
 

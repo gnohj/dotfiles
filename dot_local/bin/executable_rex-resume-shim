@@ -1,5 +1,5 @@
 #!/bin/sh
-# Symlinked as an app's name in ~/.local/bin: a bare launch, or one with only --name NAME, reports itself to Rex's program resume, then runs the real binary later on PATH; kb reports every page it opens.
+# Symlinked as kb in ~/.local/bin: reports every page kb opens to Rex's program resume, then runs the real binary later on PATH.
 name=$(basename "$0")
 self=$(cd "$(dirname "$0")" && pwd -P)
 real=
@@ -69,8 +69,6 @@ save_kb() {
 if [ -n "$browse" ] && [ -n "${OSC7577_TOKEN:-}" ] && [ -n "${REX_BLOCK:-}" ]; then
   id=${REX_BLOCK#block:}
   save_kb "$id" "$@" && "$self/rex-resume-report" "$$" kb --resume "$id" </dev/null >/dev/null 2>&1 &
-elif [ -z "$browse" ] && { [ "$#" -eq 0 ] || { [ "$#" -eq 2 ] && [ "$1" = "--name" ]; }; }; then
-  "$self/rex-resume-report" "$$" "$name" "$@" </dev/null >/dev/null 2>&1 &
 fi
 if [ -n "$browse" ]; then
   case " $* " in *" --scale "*|*" --scale="*) ;; *) set -- --scale 1 "$@" ;; esac
