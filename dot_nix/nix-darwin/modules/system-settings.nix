@@ -206,6 +206,9 @@ in
       "Workspace.quickTerminalPin" = "top";
       "Workspace.quickTerminalPinHeightPercent" = 26;
       "Workspace.quickTerminalToolbarBehavior" = "hidden";
+      "Workspace.quickTerminalHidesDuringScreenSharing" = true;
+      "Workspace.quickTerminalStyle" = "custom";
+      "Workspace.quickTerminalPaneDensity" = "compact";
       "Workspace.quickTerminalTransparencyPercent" = 5;
       # remoteControl must stay on: colorscheme-set.sh imports the theme through the app client
       "rex.client.label" = config.networking.hostName;
