@@ -27,6 +27,8 @@ IMAGES = (".jpg", ".jpeg", ".png", ".webp", ".avif")
 CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache"), "theme-from-wallpaper")
 SUGGESTIONS = os.path.join(CACHE, "suggestions")
 POOL = os.path.join(CACHE, "pool.json")
+# One marker per Unsplash photo id, inside the synced wallpapers repo, so no machine re-downloads another's pick under a new name.
+DOWNLOADED = os.path.join(WALLPAPERS[0], ".unsplash")
 UNSPLASH = os.environ.get("UNSPLASH_API", "https://api.unsplash.com")
 # Each term was checked against real results; ones that came back bright, toy-like or full of portraits were dropped.
 QUERIES = (
@@ -128,13 +130,17 @@ def curl(*args, key="", seconds=10):
     return (int(status) if status.isdigit() else 0), body
 
 
+def downloaded():
+    return set(os.listdir(DOWNLOADED)) if os.path.isdir(DOWNLOADED) else set()
+
+
 def fits(photo):
     return photo["query"] in QUERIES and not set(re.findall(r"[a-z]+", photo["alt"].lower())) & PEOPLE
 
 
 def refill(pool, key):
     """Top up the pool from three searches; returns the reason when one fails."""
-    known = set(pool["seen"]) | {p["id"] for p in pool["photos"]}
+    known = set(pool["seen"]) | {p["id"] for p in pool["photos"]} | downloaded()
     problem, fresh = "", []
     for query in random.sample(QUERIES, 3):
         params = {"query": query, "orientation": "landscape", "content_filter": "high", "per_page": 30, "page": random.randint(1, 4)}
@@ -192,7 +198,8 @@ def suggest(count=3):
     try:
         with open(POOL) as f:
             pool = json.load(f)
-        pool = {"photos": [p for p in pool["photos"] if fits(p)], "seen": list(pool["seen"])}
+        taken_ids = downloaded()
+        pool = {"photos": [p for p in pool["photos"] if fits(p) and p["id"] not in taken_ids], "seen": list(pool["seen"])}
     except (OSError, ValueError, KeyError, TypeError):
         pool = {"photos": [], "seen": []}
     problem = refill(pool, key) if len({p["query"] for p in pool["photos"]}) < count else ""
@@ -252,6 +259,10 @@ def download(preview):
             os.remove(target + ".part")
         sys.exit(f"Could not download {photo['name']}.jpg from Unsplash.")
     os.replace(target + ".part", target)
+    if re.fullmatch(r"[A-Za-z0-9_-]+", str(photo.get("id", ""))):
+        os.makedirs(DOWNLOADED, exist_ok=True)
+        with open(os.path.join(DOWNLOADED, photo["id"]), "w") as f:
+            f.write(photo["name"] + ".jpg\n")
     # Unsplash asks every app to report a download; the theme does not depend on the answer.
     curl(photo["ping"], key=access_key())
     return target
