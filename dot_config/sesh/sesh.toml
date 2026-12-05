@@ -14,7 +14,6 @@ prompt = "⚡"
 placeholder = "Choose a session"
 pointer = "👉"
 group_separator = true
-preview = true
 
 [icons]
 rex = { icon = "🟢" }
