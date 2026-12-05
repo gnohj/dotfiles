@@ -73,6 +73,10 @@ link_schemes() {
     fi
     ln -s "$dest" "$f"
   done
+  # A scheme deleted on another machine leaves its link here pointing at nothing.
+  for t in "$list"/*-colors.sh; do
+    [ -L "$t" ] && [ ! -e "$t" ] && [[ "$(readlink "$t")" == "$schemes"/* ]] && rm "$t"
+  done
   for s in "$schemes"/*-colors.sh; do
     [ -f "$s" ] || continue
     t="$list/${s##*/}"
