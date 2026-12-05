@@ -33,6 +33,9 @@ return {
           enabled = true,
           view = "mini",
         },
+        progress = {
+          enabled = false,
+        },
       },
       views = {
         -- This sets the position for the search popup that shows up with / or with :
