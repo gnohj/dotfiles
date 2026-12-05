@@ -70,6 +70,7 @@ end
 function M.windows()
   local view, err = rex.session.view{}
   M.fail(err)
+  view.windows = view.windows or {}
   return view
 end
 
@@ -210,11 +211,16 @@ function M.popup(ctx, side, top, command, opts)
   opts = opts or {}
   local view = M.windows()
   local window = M.tab_of_block(view, ctx.block_id)
+  if window == nil then
+    -- An empty session has no tab to float over, so the command gets a tab of its own.
+    M.new_tab(ctx, rex.layout.block{ flavor = M.SHELL, label = opts.label or M.POPUP_LABEL, options = { command = command, cwd = opts.cwd } })
+    return
+  end
   if close_popups(view, window) then
     M.restore_popup_source(window)
     return
   end
-  if window ~= nil then M.write_state(popup_key(window), ctx.block_id) end
+  M.write_state(popup_key(window), ctx.block_id)
   local bounds, size = popup_bounds(window, ctx.block_id, side, top)
   M.fail(select(2, rex.session.new_layer{
     window_id = window and window.window_id,
