@@ -132,7 +132,7 @@ preview() {
   for c in "$gnohj_color11" "$gnohj_color15" "$gnohj_color05" "$gnohj_color02" "$gnohj_color03" "$gnohj_color04" "$gnohj_color01" "$gnohj_color14"; do
     printf '\e[48;2;%d;%d;%dm    ' "0x${c:1:2}" "0x${c:3:2}" "0x${c:5:2}"
   done
-  printf '%s%*s\e[0m\n' "$B" $((cols > 33 ? cols - 33 : 0)) ''
+  printf '\e[49m%s%*s\e[0m\n' "$B" $((cols > 33 ? cols - 33 : 0)) ''
   printf '%s ' "$B"
   for c in "$gnohj_color07" "$gnohj_color17" "$gnohj_color16" "$gnohj_color13" "$gnohj_color08" "$gnohj_color09" "$gnohj_color24" "$gnohj_color06"; do
     printf '\e[38;2;%d;%d;%dm▀▀▀▀' "0x${c:1:2}" "0x${c:3:2}" "0x${c:5:2}"
