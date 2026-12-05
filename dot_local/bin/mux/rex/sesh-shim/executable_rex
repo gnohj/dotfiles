@@ -5,6 +5,7 @@ PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$here" | paste -sd: -)
 export PATH
 
 bare='sub("^[^[:alnum:]]*"; "")'
+fresh_dir="${XDG_STATE_HOME:-$HOME/.local/state}/sesh-shim"
 
 resolve() {
   case "$1" in
@@ -29,20 +30,35 @@ case "${1:-} ${2:-}" in
   "session new")
     name="$3" dir="$PWD"
     [ "${4:-}" = -c ] && dir="${5:-$PWD}"
+    case "$(resolve "$name")" in session:*) exit 0 ;; esac
     client=$("$here/../rex-app-client")
     [ -n "$client" ] || { echo "no connected Rex app" >&2; exit 1; }
-    exec rex --autostart=false -C "$client" do session_open --args "$(jq -cn --arg l "$name" --arg d "$dir" '{label: $l, dir: $d, background: "1"}')"
+    rex --autostart=false -C "$client" do session_open --args "$(jq -cn --arg l "$name" --arg d "$dir" '{label: $l, dir: $d, background: "1"}')" || exit
+    id=$(resolve "$name")
+    case "$id" in session:*) mkdir -p "$fresh_dir" && : >"$fresh_dir/${id#session:}" ;; esac
+    exit 0
     ;;
   "session rename")
     exec rex "${lead[@]}" session rename "$(resolve "$3")" "${@:4}"
     ;;
 esac
 
+# sesh types a startup command into any session it thinks it opened; only a session created just above may take one, never a running program.
+if [ "${1:-}" = send ]; then
+  [ "${2:-}" = -s ] || exit 0
+  id=$(resolve "${3:-}")
+  marker="$fresh_dir/${id#session:}"
+  case "$id" in session:*) ;; *) exit 0 ;; esac
+  [ -f "$marker" ] && [ -z "$(find "$marker" -mmin +1 2>/dev/null)" ] || { rm -f "$marker"; exit 0; }
+  rm -f "$marker"
+  exec rex "${lead[@]}" send -s "$id" "${@:4}"
+fi
+
 case "${1:-}" in
   kill)
     exec rex "${lead[@]}" kill "$(resolve "$2")" "${@:3}"
     ;;
-  send | capture)
+  capture)
     out=() prev="" scoped=0 block=""
     for a in "$@"; do
       case "$prev" in
