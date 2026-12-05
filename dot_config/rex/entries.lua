@@ -125,7 +125,7 @@ function M.setup()
     category = "Sessions",
     run = function(ctx)
       sessions.leave_session(ctx)
-      c.popup(ctx, 0.26, 0.15, { "/bin/sh", "-c", 'PATH="$HOME/.local/bin/mux/rex/sesh-shim:$PATH" exec sesh picker' }, { label = "sesh" })
+      c.popup(ctx, 0.26, 0.15, { "/bin/sh", "-c", 'PATH="$HOME/.local/bin/mux/rex/sesh-shim:$PATH" exec "$HOME/.local/share/mise/installs/github-joshmedeski-sesh/latest/sesh" picker' }, { label = "sesh" })
     end,
   }
 
