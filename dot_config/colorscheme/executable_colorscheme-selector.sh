@@ -9,7 +9,7 @@ setter="${COLORSCHEME_SET_SCRIPT:-$HOME/.config/zshrc/colorscheme-set.sh}"
 state="${XDG_STATE_HOME:-$HOME/.local/state}/colorscheme"
 lock="$state/lock"
 gen="${THEME_GENERATOR:-$HOME/.local/bin/theme-from-wallpaper}"
-new_row="+ new from wallpaper"
+new_row="+ search wallpapers"
 # ANSI indexes, not palette hexes, so the picker's own chrome follows the terminal as it repaints.
 fzf_colors="bg+:8,fg+:7,hl+:4,fg:2,info:8,prompt:4,pointer:4,marker:4,header:8,border:6"
 
