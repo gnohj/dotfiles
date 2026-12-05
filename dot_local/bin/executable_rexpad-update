@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rebase branch gnohj-wrap onto upstream and rebuild ~/.local/bin/rexpad, seeding the branch from ~/.local/share/rexpad/patches on a fresh clone; `capture` writes it back to chezmoi.
+# Rebase branch gnohj-wrap onto upstream and rebuild ~/.local/bin/rexpad, seeding the branch from ~/.local/share/rexpad/patches on a fresh clone or when it is behind them; `capture` writes it back to chezmoi.
 set -uo pipefail
 
 repo=$HOME/Developer/rexpad
@@ -48,6 +48,21 @@ if ! git rev-parse --verify --quiet "refs/heads/$branch" >/dev/null; then
   git am --quiet "$patches"/*.patch || { git am --abort; git checkout --quiet main; git branch -D "$branch" >/dev/null; fail "patches no longer apply to upstream; re-derive them on the branch and capture"; }
 fi
 [ "$(git rev-parse --abbrev-ref HEAD)" = "$branch" ] || fail "$repo is not on $branch; left untouched"
+
+# A branch holding only stored patches, but not all of them, is behind another machine's capture: rebuild it from the stored series.
+adopt_series() {
+  local have want
+  have=$(git format-patch --stdout "origin/main..$branch" | series_ids)
+  want=$(cat "$patches"/*.patch 2>/dev/null | series_ids)
+  [ -n "$want" ] && [ "$have" != "$want" ] || return 0
+  [ -z "$(comm -23 <(printf '%s\n' "$have") <(printf '%s\n' "$want"))" ] || return 0
+  require_clean
+  printf '\033[36m==> rexpad: %s is behind the stored patch series; rebuilding it from %s\033[0m\n' "$branch" "$patches"
+  git branch -f "$branch-pre-adopt" HEAD >/dev/null || fail "cannot keep the old $branch"
+  git checkout --quiet -B "$branch" origin/main || fail "cannot reset $branch"
+  git am --quiet "$patches"/*.patch || { git am --abort; git checkout --quiet -B "$branch" "$branch-pre-adopt"; fail "stored patches no longer apply to upstream; $branch left as it was"; }
+}
+adopt_series
 
 if git merge-base --is-ancestor origin/main HEAD && [ "$(cat "$stamp" 2>/dev/null)" = "$(git rev-parse HEAD)" ] && [ -x "$bin" ]; then
   check_series
