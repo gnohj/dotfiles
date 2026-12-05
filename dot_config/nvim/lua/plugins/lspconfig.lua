@@ -339,8 +339,8 @@ return {
             }
           ),
         },
-        pyright = { enabled = false },
-        ruff = { enabled = false },
+        pyright = { enabled = true },
+        ruff = { enabled = true },
         svelte = { enabled = false },
         bashls = { enabled = false },
         dockerls = { enabled = false },
