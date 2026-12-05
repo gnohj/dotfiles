@@ -4,9 +4,14 @@
   theme-from-wallpaper <image>   write <name>-colors.sh into ~/Pictures/wallpapers/schemes, link it into ~/.config/colorscheme/list, print its file name
   theme-from-wallpaper --unused  list wallpapers in ~/Pictures/wallpapers that no scheme uses yet
   theme-from-wallpaper --regenerate  rewrite every generated scheme from its wallpaper, after a change to this generator
-  theme-from-wallpaper --online  suggest three 5K wallpapers from Unsplash as "label<TAB>preview image" rows; passing a preview image as <image> downloads the full one into ~/Pictures/wallpapers first
+  theme-from-wallpaper --online  suggest thirteen 5K wallpapers, five photos, three cars and three BMWs from Unsplash then two anime ones from Wallhaven, one of them Gundam, as "label<TAB>preview image" rows, starred favorites first; passing a preview image as <image> downloads the full one into ~/Pictures/wallpapers first
+  theme-from-wallpaper --favorite <preview>  star or unstar a suggestion; a starred one comes back at the top of the next --online, an unstarred one is dropped then
+  theme-from-wallpaper --rows    print the rows of the last --online again, with stars as they are now
+  theme-from-wallpaper --favorites  print kept favorites as "preview image<TAB>label" rows, first dropping unstarred ones unless --keep follows
+  theme-from-wallpaper --themes  print the scheme file names, newest generated first and hand-made ones last
+  theme-from-wallpaper --delete-theme <name-colors.sh>  delete a generated scheme, its synced copy, and its wallpaper when no other scheme uses it
 
---online needs UNSPLASH_ACCESS_KEY, from the environment or ~/.zsh_gnohj_env.secrets.
+--online needs UNSPLASH_ACCESS_KEY, from the environment or ~/.zsh_gnohj_env.secrets, for the photos; Wallhaven needs no key.
 
 The background comes from the image's dark tones. Red, orange, yellow and green stay classic hues so status keeps its meaning; blue is the image's main hue, body text is a soft tint of it in a slot of its own, and cyan and magenta start at their classic hues and move until they sit 30 degrees clear of every other role. Every text color is pushed until it clears 4.5:1 on the background.
 """
@@ -15,9 +20,11 @@ import math
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.parse
 
 HOME = os.path.expanduser("~")
@@ -27,15 +34,30 @@ SCHEMES = os.path.join(WALLPAPERS[0], "schemes")
 IMAGES = (".jpg", ".jpeg", ".png", ".webp", ".avif")
 CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache"), "theme-from-wallpaper")
 SUGGESTIONS = os.path.join(CACHE, "suggestions")
+FAVORITES = os.path.join(CACHE, "favorites")
+ROWS = os.path.join(CACHE, "rows.json")
 POOL = os.path.join(CACHE, "pool.json")
 # One marker per Unsplash photo id, inside the synced wallpapers repo, so no machine re-downloads another's pick under a new name.
 DOWNLOADED = os.path.join(WALLPAPERS[0], ".unsplash")
 UNSPLASH = os.environ.get("UNSPLASH_API", "https://api.unsplash.com")
+WALLHAVEN = os.environ.get("WALLHAVEN_API", "https://wallhaven.cc/api/v1")
+COUNTS = {"photo": 5, "car": 3, "bmw": 3, "anime": 2}
+# One anime row is Gundam while Wallhaven has unseen dark ones, the other any anime.
+ANIME_QUERIES = ("gundam", "anime")
+GENERIC_TAGS = {"anime", "anime girls", "anime boys", "digital art", "artwork", "fan art", "illustration", "2d", "video games", "video game girls", "women", "men", "mechs", "mecha", "robot"}
 # Each term was checked against real results; ones that came back bright, toy-like or full of portraits were dropped.
 QUERIES = (
     "cyberpunk city", "neon city night", "tokyo night neon", "night skyline", "dark abstract render",
     "nebula", "galaxy", "milky way", "planet space", "earth from space", "aurora borealis",
 )
+CARS = ("jdm", "jdm night", "nissan skyline", "toyota supra", "drift car", "race car night")
+# Every BMW refill runs both M2 searches plus one other, so M2s lead the BMW rows.
+BMW_M2 = ("bmw m2", "bmw m2 night")
+BMW = BMW_M2 + ("bmw m3", "bmw m4", "bmw night")
+# Car searches also return skylines, police cars and interiors, so a car row needs one of these words and none of the next set.
+VEHICLE = {"car", "cars", "coupe", "sedan", "hatchback", "vehicle", "racecar", "drift", "drifting", "nissan", "toyota", "supra", "honda", "mazda", "subaru", "mitsubishi", "lexus", "ae86", "porsche", "bmw", "ferrari", "lamborghini", "mclaren", "audi", "mercedes"}
+NOT_CAR = {"police", "taxi", "bus", "truck", "suv", "steering", "interior", "dashboard", "traffic"}
+NOT_BMW = NOT_CAR | {"nissan", "toyota", "supra", "honda", "mazda", "subaru", "mitsubishi", "lexus", "porsche", "ferrari", "lamborghini", "mclaren", "audi", "mercedes"}
 PEOPLE = {"boy", "child", "children", "couple", "face", "girl", "guy", "lady", "man", "men", "model", "people", "person", "portrait", "selfie", "woman", "women"}
 FILLER = {
     "a", "an", "and", "are", "as", "at", "between", "by", "during", "for", "from", "has", "in", "into", "is", "it", "its", "lot", "lots", "near", "of", "on", "out", "over",
@@ -92,8 +114,11 @@ def scheme_wallpapers():
     """File names of every wallpaper an existing scheme points at; names, so a copy of one in another folder counts as used too."""
     used = set()
     for name in os.listdir(LIST) if os.path.isdir(LIST) else []:
-        with open(os.path.join(LIST, name), errors="replace") as f:
-            m = re.search(r'^wallpaper="?([^"\n]+)"?', f.read(), re.M)
+        try:
+            with open(os.path.join(LIST, name), errors="replace") as f:
+                m = re.search(r'^wallpaper="?([^"\n]+)"?', f.read(), re.M)
+        except OSError:
+            continue
         if m:
             used.add(os.path.basename(m.group(1)))
     return used
@@ -135,15 +160,80 @@ def downloaded():
     return set(os.listdir(DOWNLOADED)) if os.path.isdir(DOWNLOADED) else set()
 
 
+def anime(photo):
+    return photo.get("source") == "wallhaven"
+
+
+def group(photo):
+    return "anime" if anime(photo) else "car" if photo["query"] in CARS else "bmw" if photo["query"] in BMW else "photo"
+
+
 def fits(photo):
-    return photo["query"] in QUERIES and not set(re.findall(r"[a-z]+", photo["alt"].lower())) & PEOPLE
+    if anime(photo):
+        return photo["raw"].startswith("https://") and photo["thumb"].startswith("https://")
+    words = set(re.findall(r"[a-z0-9]+", photo["alt"].lower()))
+    if photo["query"] in CARS:
+        return bool(words & VEHICLE) and not words & (NOT_CAR | PEOPLE)
+    if photo["query"] in BMW:
+        return bool(words & (VEHICLE | {"m2", "m3", "m4"})) and not words & (NOT_BMW | PEOPLE)
+    return photo["query"] in QUERIES and not words & PEOPLE
 
 
-def refill(pool, key):
-    """Top up the pool from three searches; returns the reason when one fails."""
+def brightness(path):
+    try:
+        out = subprocess.run(["magick", path + "[0]", "-colorspace", "Gray", "-format", "%[fx:mean]", "info:"], capture_output=True, text=True, check=True).stdout
+        return float(out)
+    except (subprocess.CalledProcessError, FileNotFoundError, ValueError):
+        return 0.0
+
+
+def refill_anime(pool, query):
+    """Top up the anime pool from Wallhaven's most favorited SFW anime wallpapers matching query, or any when query is "anime"; returns the reason when it fails."""
+    known = set(pool["seen"]) | {p["id"] for p in pool["photos"]} | downloaded()
+    # Only a few pages of 5K Gundam exist, so that search walks them until one has something new; the open search samples one of many.
+    pages = random.sample(range(1, 5), 4) if query != "anime" else [random.randint(1, 60)]
+    fresh = []
+    for page in pages:
+        params = {"q": "" if query == "anime" else query, "categories": "010", "purity": "100", "atleast": f"{WIDTH}x2880", "sorting": "favorites", "page": page}
+        status, body = curl(f"{WALLHAVEN}/search?{urllib.parse.urlencode(params)}")
+        if status != 200:
+            return {0: "could not reach Wallhaven", 429: "Wallhaven rate limit reached, try again in a minute"}.get(status, f"Wallhaven answered HTTP {status}")
+        try:
+            results = json.loads(body)["data"]
+        except (ValueError, KeyError, TypeError):
+            return "Wallhaven sent an answer this script cannot read"
+        for wall in results:
+            try:
+                w, h = (int(n) for n in wall["resolution"].split("x"))
+                entry = {
+                    "id": "wallhaven-" + wall["id"], "wid": wall["id"], "width": w, "height": h, "raw": wall["path"], "thumb": wall["thumbs"]["small"],
+                    "alt": "", "query": query, "by": "", "source": "wallhaven",
+                }
+            except (KeyError, TypeError, ValueError, AttributeError):
+                continue
+            if re.fullmatch(r"[a-z0-9]+", entry["wid"]) and w >= WIDTH and 1.4 <= w / h <= 2.2 and entry["id"] not in known and fits(entry):
+                known.add(entry["id"])
+                fresh.append(entry)
+        if fresh:
+            break
+    with tempfile.TemporaryDirectory() as tmp:
+        fetch = []
+        for n, entry in enumerate(fresh):
+            fetch += ["-o", os.path.join(tmp, str(n)), entry["thumb"]]
+        if fetch:
+            curl("--parallel", *fetch, seconds=15)
+        for n, entry in enumerate(fresh):
+            if brightness(os.path.join(tmp, str(n))) <= BRIGHTEST:
+                pool["photos"].append(entry)
+    random.shuffle(pool["photos"])
+    return ""
+
+
+def refill(pool, key, queries):
+    """Top up the pool from three of these searches; returns the reason when one fails."""
     known = set(pool["seen"]) | {p["id"] for p in pool["photos"]} | downloaded()
     problem, fresh = "", []
-    for query in random.sample(QUERIES, 3):
+    for query in random.sample(queries, 3):
         params = {"query": query, "orientation": "landscape", "content_filter": "high", "per_page": 30, "page": random.randint(1, 4)}
         status, body = curl(f"{UNSPLASH}/search/photos?{urllib.parse.urlencode(params)}", key=key)
         if status != 200:
@@ -189,10 +279,9 @@ def refill(pool, key):
     return problem
 
 
-def suggest(count=3):
+def suggest():
     key = access_key()
-    if not key:
-        sys.exit("set UNSPLASH_ACCESS_KEY for Unsplash suggestions")
+    problems = [] if key else ["set UNSPLASH_ACCESS_KEY for Unsplash suggestions"]
     os.makedirs(SUGGESTIONS, exist_ok=True)
     for name in os.listdir(SUGGESTIONS):
         os.remove(os.path.join(SUGGESTIONS, name))
@@ -203,21 +292,51 @@ def suggest(count=3):
         pool = {"photos": [p for p in pool["photos"] if fits(p) and p["id"] not in taken_ids], "seen": list(pool["seen"])}
     except (OSError, ValueError, KeyError, TypeError):
         pool = {"photos": [], "seen": []}
-    problem = refill(pool, key) if len({p["query"] for p in pool["photos"]}) < count else ""
-    # One per search first, so a single open shows three different kinds of picture.
+    for kind, queries in (("photo", QUERIES), ("car", CARS), ("bmw", BMW_M2 + (random.choice(BMW[2:]),))):
+        have = [p for p in pool["photos"] if group(p) == kind]
+        if key and (len(have) < COUNTS[kind] or len({p["query"] for p in have}) < 3):
+            problems.append(refill(pool, key, queries))
+    for query in ANIME_QUERIES:
+        if not any(anime(p) and p["query"] == query for p in pool["photos"]):
+            problems.append(refill_anime(pool, query))
+    problems = [p for p in problems if p]
+    # One per search first, so a single open shows different kinds of picture.
     picks = []
-    for distinct in (True, False):
-        for photo in pool["photos"]:
-            if len(picks) < count and photo not in picks and not (distinct and photo["query"] in {p["query"] for p in picks}):
-                picks.append(photo)
+    for kind, count in COUNTS.items():
+        chosen = []
+        for distinct in (True, False):
+            for photo in pool["photos"]:
+                if group(photo) == kind and len(chosen) < count and photo not in chosen and not (distinct and photo["query"] in {p["query"] for p in chosen}):
+                    chosen.append(photo)
+        picks += chosen
     if not picks:
-        sys.exit(problem or "Unsplash had no 5K wallpapers this time")
+        return problems or ["found no 5K wallpapers this time"], []
+
+    with tempfile.TemporaryDirectory() as tmp:
+        walls = [p for p in picks if anime(p)]
+        fetch = []
+        for photo in walls:
+            fetch += ["-o", os.path.join(tmp, photo["wid"]), f"{WALLHAVEN}/w/{photo['wid']}"]
+        if fetch:
+            curl("--parallel", *fetch, seconds=10)
+        for photo in walls:
+            try:
+                with open(os.path.join(tmp, photo["wid"])) as f:
+                    info = json.load(f)["data"]
+                tags = [t["name"] for t in info["tags"]]
+                photo["alt"] = " ".join(([t for t in tags if t.lower() not in GENERIC_TAGS] or tags)[:2])
+                photo["by"] = re.sub(r"[^ -~\u00a1-\uffff]", "", info["uploader"]["username"])
+            except (OSError, ValueError, KeyError, TypeError, IndexError):
+                pass
 
     taken = {os.path.splitext(n)[0].lower() for folder in WALLPAPERS if os.path.isdir(folder) for n in os.listdir(folder)}
     taken |= {n[: -len("-colors.sh")] for n in os.listdir(LIST) if n.endswith("-colors.sh")} if os.path.isdir(LIST) else set()
+    taken |= {os.path.splitext(n)[0] for n in os.listdir(FAVORITES) if n.endswith(".json")} if os.path.isdir(FAVORITES) else set()
     fetch = []
     for photo in picks:
-        words = [w for w in re.findall(r"[a-z0-9]+", photo["alt"].lower()) if w not in FILLER][:4]
+        words = list(dict.fromkeys(w for w in re.findall(r"[a-z0-9]+", photo["alt"].lower()) if w not in FILLER))[:4]
+        if group(photo) == "bmw" and "bmw" not in words:
+            words = ["bmw"] + words[:3]
         base = "-".join(words or re.findall(r"[a-z0-9]+", photo["query"]))
         name, n = base, 2
         while name in taken:
@@ -225,24 +344,180 @@ def suggest(count=3):
         taken.add(name)
         photo["name"], photo["size"] = name, f"{WIDTH}x{round(WIDTH * photo['height'] / photo['width'])}"
         photo["preview"] = os.path.join(SUGGESTIONS, name + ".jpg")
-        fetch += ["-o", photo["preview"], photo["raw"] + "&w=1600&q=80&fm=jpg&fit=max"]
-    curl("--parallel", *fetch, seconds=15)
-
+        if anime(photo):
+            # Wallhaven thumbnails are 300px wide, so the preview comes from the full image, which the download then reuses.
+            ext = os.path.splitext(photo["raw"])[1].lower()
+            photo["full"] = os.path.join(SUGGESTIONS, name + ".full" + (ext if ext in (".jpg", ".jpeg", ".png") else ".jpg"))
+            fetch += ["-o", photo["full"], photo["raw"]]
+        else:
+            fetch += ["-o", photo["preview"], photo["raw"] + "&w=1600&q=80&fm=jpg&fit=max"]
+    curl("--parallel", *fetch, seconds=45)
     for photo in picks:
+        if anime(photo) and os.path.isfile(photo["full"]):
+            subprocess.run(["magick", photo["full"] + "[0]", "-resize", "1600x>", "-quality", "80", photo["preview"]], capture_output=True)
+
+    shown = []
+    for photo in picks:
+        site = "Wallhaven" if anime(photo) else "Unsplash"
         if not (os.path.isfile(photo["preview"]) and os.path.getsize(photo["preview"]) > 1024):
-            problem = problem or "could not load previews from Unsplash"
+            problems.append(f"could not load previews from {site}")
             continue
         with open(os.path.splitext(photo["preview"])[0] + ".json", "w") as f:
             json.dump(photo, f)
+        credit = f"Anime wallpaper uploaded by {photo['by'] or 'unknown'} on Wallhaven." if anime(photo) else f"Photo by {photo['by']} on Unsplash."
         with open(photo["preview"] + ".caption", "w") as f:
-            f.write(f"Not downloaded yet. Enter saves it at {photo['size']} to ~/Pictures/wallpapers.\nPhoto by {photo['by']} on Unsplash.\n")
+            f.write(f"Not downloaded yet. Enter saves it at {photo['size']} to ~/Pictures/wallpapers; Space stars it to keep it for next time.\n{credit}\n")
         pool["photos"].remove(photo)
         pool["seen"] = (pool["seen"] + [photo["id"]])[-2000:]
-        print(f"\033[33m\u2193 download\033[m  {photo['name']}  {photo['size']}  Unsplash\t{photo['preview']}")
+        shown.append(photo["preview"])
     with open(POOL, "w") as f:
         json.dump(pool, f)
-    if problem:
-        sys.exit(problem)
+    return problems, shown
+
+
+def favorites():
+    """(json path, photo) for every kept favorite, newest star first."""
+    found = []
+    for name in os.listdir(FAVORITES) if os.path.isdir(FAVORITES) else []:
+        if name.endswith(".json"):
+            try:
+                with open(os.path.join(FAVORITES, name)) as f:
+                    found.append((os.path.join(FAVORITES, name), json.load(f)))
+            except (OSError, ValueError):
+                continue
+    return sorted(found, key=lambda item: -item[1].get("starred_at", 0))
+
+
+def drop_favorite(path):
+    base = os.path.splitext(path)[0]
+    for name in (base + ".json", base + ".jpg", base + ".jpg.caption"):
+        if os.path.exists(name):
+            os.remove(name)
+
+
+def starred():
+    return {photo["id"] for _, photo in favorites() if photo.get("starred")}
+
+
+def favorite(preview):
+    """Flip the star on a suggestion or favorite row; anything else, such as a local wallpaper, is left alone."""
+    if os.path.dirname(os.path.abspath(preview)) not in (SUGGESTIONS, FAVORITES):
+        return
+    try:
+        with open(os.path.splitext(preview)[0] + ".json") as f:
+            photo = json.load(f)
+    except (OSError, ValueError):
+        return
+    kept = {p["id"]: path for path, p in favorites()}
+    if photo["id"] in kept:
+        path = kept[photo["id"]]
+        with open(path) as f:
+            photo = json.load(f)
+        photo["starred"] = not photo.get("starred")
+    else:
+        os.makedirs(FAVORITES, exist_ok=True)
+        path = os.path.join(FAVORITES, photo["name"] + ".json")
+        base = os.path.splitext(preview)[0]
+        for ext in (".jpg", ".jpg.caption"):
+            if os.path.isfile(base + ext):
+                shutil.copyfile(base + ext, os.path.splitext(path)[0] + ext)
+        photo["starred"] = True
+    if photo["starred"]:
+        photo["starred_at"] = time.time()
+    with open(path + ".part", "w") as f:
+        json.dump(photo, f)
+    os.replace(path + ".part", path)
+
+
+def label(photo, stars):
+    star = "\033[33m\u2605\033[m " if photo["id"] in stars else "  "
+    site = "Wallhaven" if anime(photo) else "Unsplash"
+    return f"{star}\033[33m\u2193 download\033[m  {photo['name']}  {photo['size']}  {site}"
+
+
+def prune_favorites():
+    taken_ids = downloaded()
+    for path, photo in favorites():
+        if not photo.get("starred") or photo["id"] in taken_ids:
+            drop_favorite(path)
+
+
+def themes():
+    """Scheme names, newest first; a generated one dates from its first commit in the synced repo, the same on every machine, else from its file."""
+    added = {}
+    repo = os.path.realpath(SCHEMES)
+    try:
+        log = subprocess.run(["git", "-C", repo, "log", "--diff-filter=A", "--format=%x00%ct", "--name-only", "--relative", "--", "."], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        log = ""
+    for block in log.split("\0")[1:]:
+        stamp, *names = block.split("\n")
+        for name in filter(None, names):
+            added.setdefault(os.path.basename(name), int(stamp))
+    order = []
+    for name in os.listdir(LIST) if os.path.isdir(LIST) else []:
+        path = os.path.join(LIST, name)
+        if not name.endswith(".sh") or not os.path.exists(path):
+            continue
+        generated = os.path.islink(path) or os.path.realpath(path).startswith(repo + os.sep)
+        try:
+            with open(path, errors="replace") as f:
+                generated = generated or "by theme-from-wallpaper." in f.read(4096)
+        except OSError:
+            continue
+        stamp = added.get(name) or os.path.getmtime(os.path.realpath(path)) if generated else 0
+        order.append((-stamp, name))
+    return [name for _, name in sorted(order)]
+
+
+def delete_theme(name):
+    link = os.path.join(LIST, os.path.basename(name))
+    try:
+        with open(link, errors="replace") as f:
+            m = re.search(r'^# Generated from .* by theme-from-wallpaper\.\nwallpaper="([^"\n]+)"', f.read(), re.M)
+    except OSError:
+        sys.exit(f"{name} is not in {LIST}.")
+    if not m:
+        sys.exit(f"{name} was not made by theme-from-wallpaper, so it stays.")
+    active = os.path.join(HOME, ".config/colorscheme/active/active-colorscheme.sh")
+    if os.path.basename(os.path.realpath(active)) == os.path.basename(link):
+        sys.exit(f"{name} is the active theme; switch to another first.")
+    stored = os.path.realpath(link)
+    image = m.group(1).replace("$HOME", HOME)
+    os.remove(link)
+    if os.path.dirname(stored) == os.path.realpath(SCHEMES) and os.path.isfile(stored):
+        os.remove(stored)
+    # The Unsplash marker stays, so a deleted download is never suggested again.
+    if os.path.dirname(os.path.realpath(image)) == os.path.realpath(WALLPAPERS[0]) and os.path.isfile(image) and os.path.basename(image) not in scheme_wallpapers():
+        os.remove(image)
+
+
+def rows():
+    try:
+        with open(ROWS) as f:
+            previews = json.load(f)
+    except (OSError, ValueError):
+        return
+    stars = starred()
+    for preview in previews:
+        try:
+            with open(os.path.splitext(preview)[0] + ".json") as f:
+                photo = json.load(f)
+        except (OSError, ValueError):
+            continue
+        print(f"{label(photo, stars)}\t{preview}")
+
+
+def online():
+    prune_favorites()
+    problems, shown = suggest()
+    kept = [os.path.splitext(path)[0] + ".jpg" for path, _ in favorites()]
+    os.makedirs(CACHE, exist_ok=True)
+    with open(ROWS, "w") as f:
+        json.dump([p for p in kept if os.path.isfile(p)] + shown, f)
+    rows()
+    if problems:
+        sys.exit("; ".join(dict.fromkeys(problems)))
 
 
 def download(preview):
@@ -253,19 +528,31 @@ def download(preview):
         sys.exit(f"{preview} is not a suggestion from --online.")
     os.makedirs(WALLPAPERS[0], exist_ok=True)
     target = os.path.join(WALLPAPERS[0], photo["name"] + ".jpg")
-    print(f"Downloading {photo['name']}.jpg ({photo['size']}) from Unsplash...", file=sys.stderr)
-    status, _ = curl("-o", target + ".part", f"{photo['raw']}&w={WIDTH}&q=90&fm=jpg&fit=max", seconds=180)
+    site = "Wallhaven" if anime(photo) else "Unsplash"
+    print(f"Downloading {photo['name']}.jpg ({photo['size']}) from {site}...", file=sys.stderr)
+    if anime(photo):
+        full = photo.get("full", "")
+        if not os.path.isfile(full):
+            curl("-o", full, photo["raw"], seconds=180)
+        r = subprocess.run(["magick", full + "[0]", "-resize", f"{WIDTH}x>", "-quality", "90", "jpg:" + target + ".part"], capture_output=True)
+        status = 200 if r.returncode == 0 else 0
+    else:
+        status, _ = curl("-o", target + ".part", f"{photo['raw']}&w={WIDTH}&q=90&fm=jpg&fit=max", seconds=180)
     if status != 200 or not os.path.isfile(target + ".part") or os.path.getsize(target + ".part") < 1024:
         if os.path.exists(target + ".part"):
             os.remove(target + ".part")
-        sys.exit(f"Could not download {photo['name']}.jpg from Unsplash.")
+        sys.exit(f"Could not download {photo['name']}.jpg from {site}.")
     os.replace(target + ".part", target)
+    for path, kept in favorites():
+        if kept["id"] == photo["id"]:
+            drop_favorite(path)
     if re.fullmatch(r"[A-Za-z0-9_-]+", str(photo.get("id", ""))):
         os.makedirs(DOWNLOADED, exist_ok=True)
         with open(os.path.join(DOWNLOADED, photo["id"]), "w") as f:
             f.write(photo["name"] + ".jpg\n")
     # Unsplash asks every app to report a download; the theme does not depend on the answer.
-    curl(photo["ping"], key=access_key())
+    if not anime(photo):
+        curl(photo["ping"], key=access_key())
     return target
 
 
@@ -366,12 +653,33 @@ def main():
                     print(os.path.join(folder, name))
         return
     if sys.argv[1:] == ["--online"]:
-        suggest()
+        online()
+        return
+    if sys.argv[1:] == ["--rows"]:
+        rows()
+        return
+    if len(sys.argv) == 3 and sys.argv[1] == "--favorite":
+        favorite(sys.argv[2])
+        return
+    if sys.argv[1:2] == ["--favorites"] and sys.argv[2:] in ([], ["--keep"]):
+        if not sys.argv[2:]:
+            prune_favorites()
+        stars = starred()
+        for path, photo in favorites():
+            preview = os.path.splitext(path)[0] + ".jpg"
+            if os.path.isfile(preview):
+                print(f"{preview}\t{label(photo, stars)}")
+        return
+    if sys.argv[1:] == ["--themes"]:
+        print("\n".join(themes()))
+        return
+    if len(sys.argv) == 3 and sys.argv[1] == "--delete-theme":
+        delete_theme(sys.argv[2])
         return
     if len(sys.argv) != 2 or not os.path.isfile(sys.argv[1]):
         sys.exit(__doc__)
     image = os.path.abspath(sys.argv[1])
-    if os.path.dirname(image) == SUGGESTIONS:
+    if os.path.dirname(image) in (SUGGESTIONS, FAVORITES):
         image = download(image)
     if os.path.basename(image) in scheme_wallpapers():
         sys.exit(f"A scheme already uses {image}; pick it from the theme list instead.")

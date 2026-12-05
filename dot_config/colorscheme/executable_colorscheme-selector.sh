@@ -55,7 +55,39 @@ thumb() {
   kitten icat --clear --transfer-mode=stream --unicode-placeholder --stdin=no --align=left --place="${2}x${3}@0x0" "$1" 2>/dev/null | sed '$d' | sed $'$s/$/\e[m/'
 }
 
+image_preview() {
+  local cols="${FZF_PREVIEW_COLUMNS:-40}" lines="${FZF_PREVIEW_LINES:-0}" caption
+  # Folded here, not by fzf, so the image height stays exact.
+  if [ -f "$1.caption" ]; then
+    caption=$(fold -s -w "$((cols > 2 ? cols - 1 : 1))" "$1.caption")
+    printf '\e[33m%s\e[m\n\n' "$caption"
+    lines=$((lines - $(wc -l <<<"$caption") - 1))
+  fi
+  thumb "$1" "$cols" "$lines" || printf '%s\n' "$1"
+}
+
+top_rows() {
+  local cur n f new="" first="" rest=""
+  cur=$(cat "$state/origin" 2>/dev/null)
+  printf '%s\t%s\n' "$new_row" "$new_row"
+  "$gen" --favorites --keep 2>/dev/null
+  shopt -s nullglob nocasematch
+  [ -f "$list/${THEME_NEW:-}" ] && new="$THEME_NEW"$'\t'"$THEME_NEW"$'\n'
+  while IFS= read -r n; do
+    f="$list/$n"
+    [ -e "$f" ] && [ "$n" != "${THEME_NEW:-}" ] || continue
+    case "$n" in *"${COLORSCHEME_FILTER:-}"*) ;; *) continue ;; esac
+    if [ "$n" = "$cur" ]; then first="$n"$'\t'"$n  "$'\e[34m● active\e[m\n'; else rest+="$n"$'\t'"$n"$'\n'; fi
+  done < <("$gen" --themes 2>/dev/null)
+  printf '%s' "$new$first$rest"
+}
+
 preview() {
+  case "$1" in /*)
+    image_preview "$1"
+    return 0
+    ;;
+  esac
   [ -f "$list/$1" ] || return 0
   . "$list/$1"
   local live=OFF cols="${FZF_PREVIEW_COLUMNS:-60}" lines="${FZF_PREVIEW_LINES:-0}" used=7 c
@@ -139,14 +171,34 @@ case "${1:-}" in
   exit 0
   ;;
 --image)
-  cols="${FZF_PREVIEW_COLUMNS:-40}" lines="${FZF_PREVIEW_LINES:-0}"
-  # Folded here, not by fzf, so the image height stays exact.
-  if [ -f "$2.caption" ]; then
-    caption=$(fold -s -w "$((cols > 2 ? cols - 1 : 1))" "$2.caption")
-    printf '\e[33m%s\e[m\n\n' "$caption"
-    lines=$((lines - $(wc -l <<<"$caption") - 1))
+  image_preview "$2"
+  exit 0
+  ;;
+--list)
+  top_rows
+  exit 0
+  ;;
+--wallpapers)
+  "$gen" --rows
+  "$gen" --unused | while IFS= read -r path; do printf '%s\t%s\n' "${path##*/}" "$path"; done
+  exit 0
+  ;;
+--delete-theme)
+  [ -e "$list/$2" ] || exit 0
+  if [ "$2" = "$(cat "$state/origin" 2>/dev/null)" ]; then
+    msg="${2%-colors.sh} is the active theme; switch to another first."
+  elif ! grep -q '^# Generated from .* by theme-from-wallpaper\.$' "$list/$2"; then
+    msg="${2%-colors.sh} is a built-in theme, so it stays."
+  else
+    printf '\n  Delete the %s theme and its wallpaper? [y/N] ' "${2%-colors.sh}" >/dev/tty
+    read -rsn1 key </dev/tty
+    [[ "$key" == [yY] ]] || exit 0
+    # The row under the cursor is the one being previewed live, so the theme from before the picker goes back on first.
+    revert
+    msg=$("$gen" --delete-theme "$2" 2>&1) && exit 0
   fi
-  thumb "$2" "$cols" "$lines" || printf '%s\n' "$2"
+  printf '\n  %s  Press any key.' "$msg" >/dev/tty
+  read -rsn1 </dev/tty
   exit 0
   ;;
 --toggle)
@@ -169,36 +221,31 @@ if [ -f "${1:-}" ]; then
   set --
 fi
 
-shopt -s nullglob nocasematch
-new="" first="" rest="" cur=$(current)
-[ -f "$list/${THEME_NEW:-}" ] && new="$THEME_NEW"$'\t'"$THEME_NEW"$'\n'
-for f in "$list"/*.sh; do
-  n="${f##*/}"
-  [ "$n" = "${THEME_NEW:-}" ] && continue
-  case "$n" in *"${1:-}"*) ;; *) continue ;; esac
-  # The active scheme leads so the cursor opens on it and nothing repaints until you move.
-  if [ "$n" = "$cur" ]; then first="$n"$'\t'"$n  "$'\e[34m● active\e[m\n'; else rest+="$n"$'\t'"$n"$'\n'; fi
-done
-if [ -z "$new$first$rest" ]; then
-  echo "No color scheme scripts found in $list."
-  exit 1
-fi
-
+cur=$(current)
 mkdir -p "$state"
 rmdir "$lock" 2>/dev/null
 rm -f "$state/want"
 printf '%s' "$cur" >"$state/origin"
+export COLORSCHEME_FILTER="${1:-}"
+favs=$("$gen" --favorites 2>/dev/null)
+rows=$(top_rows)
+schemes=$(grep -v -e "^$new_row"$'\t' -e '^/' <<<"$rows")
+if [ -z "$schemes" ]; then
+  echo "No color scheme scripts found in $list."
+  exit 1
+fi
 trap revert EXIT
 trap 'exit 129' HUP INT TERM
 
-# Open on the scheme below the new-theme row; with no active or new scheme, stay on that row so opening repaints nothing.
-pos=2
-[ -n "$new$first" ] || pos=1
-sel=$(printf '%s\t%s\n%s' "$new_row" "$new_row" "$new$first$rest" |
-  FZF_VIM_HEADER="${2:-Select a Color Scheme}" FZF_VIM_NORMAL_BINDS="tab:execute-silent($0 --toggle)+refresh-preview" \
+# Open on the scheme below the new-theme row and favorites; with no active or new scheme, stay on the new-theme row so opening repaints nothing.
+pos=1
+if [ -f "$list/${THEME_NEW:-}" ] || [ -f "$list/$cur" ]; then pos=$((2 + $(grep -c . <<<"$favs"))); fi
+sel=$(printf '%s\n' "$rows" |
+  FZF_VIM_HEADER="${2:-Select a Color Scheme}"$'\n'"space stars or unstars a favorite, x deletes a generated theme" \
+    FZF_VIM_NORMAL_BINDS="tab:execute-silent($0 --toggle)+refresh-preview"$'\n'"space:execute-silent('$gen' --favorite {1})+reload-sync('$0' --list)"$'\n'"x:execute('$0' --delete-theme {1})+reload-sync('$0' --list)" \
     "$HOME/.local/bin/fzf-vim.sh" --prompt="${3:-Theme > }" \
-    --color "$fzf_colors" \
-    --ansi --delimiter '\t' --with-nth 2 --wrap --bind "load:pos($pos)" --preview "$0 --preview {1}" --preview-window 'right:55%:border-left')
+    --color "$fzf_colors" --track --id-nth 1 --bind "start:reload-sync('$0' --list)" \
+    --ansi --delimiter '\t' --with-nth 2 --wrap --bind "load:pos($pos)+unbind(load)" --preview "$0 --preview {1}" --preview-window 'right:55%:border-left')
 rc=$?
 sel="${sel%%$'\t'*}"
 # fzf-vim.sh runs fzf with --no-clear, which leaves the terminal on the alternate screen; step off it so a shell prompt does not draw over the picker.
@@ -209,15 +256,15 @@ if [ "$rc" = 0 ] && [ "$sel" = "$new_row" ]; then
   revert
   trap - EXIT
   unset THEME_NEW
-  printf 'Finding wallpapers on Unsplash...\n' >/dev/tty 2>/dev/null
+  printf 'Finding wallpapers online...\n' >/dev/tty 2>/dev/null
   online=$("$gen" --online 2>"$state/online-error")
   note=$(head -n 1 "$state/online-error")
-  [ -z "$online" ] || note="${note:-download rows are saved from Unsplash when picked}"
-  img=$({
-    [ -z "$online" ] || printf '%s\n' "$online"
-    "$gen" --unused | while IFS= read -r path; do printf '%s\t%s\n' "${path##*/}" "$path"; done
-  } | FZF_VIM_HEADER="New theme from a wallpaper${note:+$'\n'$note}" "$HOME/.local/bin/fzf-vim.sh" --prompt="Wallpaper > " \
-    --color "$fzf_colors" --ansi --wrap --delimiter '\t' --with-nth 1 --preview "$0 --image {2}" --preview-window 'right:55%:border-left')
+  [ -z "$online" ] || note="${note:-download rows are saved when picked, space stars one to keep it for next time}"
+  # Space stars in place: the reload redraws the stars and --id-nth keeps the cursor on the same row.
+  img=$("$0" --wallpapers |
+    FZF_VIM_HEADER="New theme from a wallpaper${note:+$'\n'$note}" FZF_VIM_NORMAL_BINDS="space:execute-silent('$gen' --favorite {2})+reload-sync('$0' --wallpapers)" \
+      "$HOME/.local/bin/fzf-vim.sh" --prompt="Wallpaper > " --bind "start:reload-sync('$0' --wallpapers)" --track --id-nth 2 \
+      --color "$fzf_colors" --ansi --wrap --delimiter '\t' --with-nth 1 --preview "$0 --image {2}" --preview-window 'right:55%:border-left')
   rc=$?
   leave_screen
   [ "$rc" = 130 ] && exit 130
@@ -228,6 +275,16 @@ if [ "$rc" = 0 ] && [ "$sel" = "$new_row" ]; then
       read -rsn1
     }
   fi
+  exec "$0" "$@"
+fi
+
+if [ "$rc" = 0 ] && [[ "$sel" == /* ]] && [ -f "$sel" ]; then
+  revert
+  trap - EXIT
+  THEME_NEW=$("$gen" "$sel") && export THEME_NEW || {
+    echo "Press any key."
+    read -rsn1
+  }
   exec "$0" "$@"
 fi
 
