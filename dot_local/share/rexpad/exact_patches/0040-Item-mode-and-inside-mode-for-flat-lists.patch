@@ -1,7 +1,7 @@
-From 5019efb55266d060e59693c47094b2c26b8d9d4c Mon Sep 17 00:00:00 2001
+From c63c8612d9e945b8d43f051c24b550e9a765f1dc Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 15:04:55 -0600
-Subject: [PATCH 40/56] Item mode and inside mode for flat lists
+Subject: [PATCH 40/57] Item mode and inside mode for flat lists
 
 ---
  cursor.go |  3 +++

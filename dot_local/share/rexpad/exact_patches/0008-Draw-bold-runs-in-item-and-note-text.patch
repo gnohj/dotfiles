@@ -1,7 +1,7 @@
-From bf7421991d9c234c9b930201bed27cc24111c033 Mon Sep 17 00:00:00 2001
+From ae8773af64b9d8bda804c3bb0d02c7d89fc4f848 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Fri, 6 Nov 2026 09:54:09 -0600
-Subject: [PATCH 08/56] Draw **bold** runs in item and note text
+Subject: [PATCH 08/57] Draw **bold** runs in item and note text
 
 ---
  lines.go      | 31 +++++++++++++++++++++++++++----

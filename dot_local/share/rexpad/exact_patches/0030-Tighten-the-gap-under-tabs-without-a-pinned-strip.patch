@@ -1,7 +1,7 @@
-From 1c9af28052b08a0c221b4b62e8e4d841e729212b Mon Sep 17 00:00:00 2001
+From 4a650f674ff25b29efe3c37277778a18d4f5d412 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 14:25:09 -0600
-Subject: [PATCH 30/56] Tighten the gap under tabs without a pinned strip
+Subject: [PATCH 30/57] Tighten the gap under tabs without a pinned strip
 
 ---
  tabs.go | 4 ++--

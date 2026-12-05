@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Todo pane calls: firstmate's "> Your call:" lines as a question, lettered options and a recommendation, and the captain's answer."""
+import glob
 import hashlib
 import json
 import os
@@ -24,6 +25,9 @@ OPTION = re.compile(r"^\(([a-z])\)\s*(.+?)(?:\s+-\s+(.+))?$")
 RECOMMEND = re.compile(r"^Recommend(?:ed|s)?\s*\(([a-z])\)\s*[:.-]?\s*(.*)$", re.I)
 KEY = re.compile(r"\s*\[key=([A-Za-z0-9._-]+)\]")
 DECLINE = "none"
+HOMES = os.path.expanduser(os.environ.get("FM_TODO_HOMES", "~/.local/share/firstmate*"))
+STATUS_LINE = re.compile(r"^([a-z][a-z-]*)((?:\s*\[[^\]]*\])*)\s*:\s*(.*)$")
+MATE_LINES = 3
 
 
 def plain(text):
@@ -201,6 +205,137 @@ def menu_rows(qid, fp, chat_url):
     return rows
 
 
+def ago(epoch):
+    mins = max(0, int(time.time() - epoch)) // 60
+    for size, unit in ((1440, "day"), (60, "hr"), (1, "min")):
+        if mins >= size:
+            return f"{mins // size} {unit}{'' if mins // size == 1 else 's'} ago"
+    return "just now"
+
+
+def names_of(title, ref, qid, item, details):
+    """What an item is about: its tickets, PR numbers, task ids and call key, from its own line, else from the words under it."""
+    words = f"{title} {ref} {qid} {item['head'] if item else ''}"
+    tickets = set(TICKET.findall(words))
+    prs = set(PR.findall(words)) | set(re.findall(r"(?:#|/PR)([0-9]+)", qid))
+    tasks = {ref} if re.fullmatch(r"[A-Za-z0-9._]+(?:-[A-Za-z0-9._]+)+", ref) and len(ref) >= 8 and ref not in tickets else set()
+    if not (tickets or prs or tasks):
+        under = " ".join(details)
+        found = set(TICKET.findall(under))
+        tickets = found if len(found) <= 2 else set()
+        found = set(PR.findall(under)) | set(re.findall(r"/pull/([0-9]+)", under))
+        prs = found if len(found) <= 2 else set()
+        tasks = set(re.findall(r"\bdata/([A-Za-z0-9._-]{8,})/", under))
+    return {"tickets": tickets, "prs": prs, "tasks": tasks, "key": (item["key"] if item else "").lower()}
+
+
+def mention_of(names):
+    parts = ([rf"(?<![A-Za-z0-9]){re.escape(t)}(?![0-9])" for t in names["tickets"]] + [rf"(?:pull/|\bprs?[ -]?#?){n}\b" for n in names["prs"]]
+             + [rf"(?<![A-Za-z0-9-]){re.escape(t)}(?![A-Za-z0-9-])" for t in names["tasks"]])
+    return re.compile("|".join(parts) or r"(?!)", re.I)
+
+
+def gist(text):
+    """A status line's opening clause: a PR link said as its number, home paths cut to data/..., trailing name=value fields dropped."""
+    text = re.sub(r"(?:\bPR (?:#?[0-9]+ )?)?https://github\.com/[^/\s]+/[^/\s]+/pull/([0-9]+)", r"PR #\1", text)
+    text = re.sub(r"/\S+?/(data/\S+)", r"\1", text)
+    text = re.sub(r"^(?:key=\S+\s+)?(?:captain hold \S+:\s+)?", "", text)
+    if child := re.match(r"child \S+ ([A-Za-z ]{2,20}):\s+(.+)$", text):
+        text = child[2] if child[1] == "done" else f"{child[1]}: {child[2]}"
+    text = re.split(r"(?<=[.!?;])\s", text, maxsplit=1)[0].rstrip(";.")
+    text = re.sub(r"(?:\s+[a-z_]+=\S+)+$", "", text)
+    for mark in (": ", " - ", ", "):
+        at = text.find(mark, 40)
+        if len(text) > 140 and at > 0:
+            text = text[:at]
+    return text[:text.rfind(" (")] if text.count("(") > text.count(")") and " (" in text else text
+
+
+def around(after, before):
+    """When an undated line was written, from the dated lines on either side of it in the same log."""
+    old, new = ago(after), ago(before)
+    if old == new:
+        return f"about {new}"
+    count, _, unit = new.removesuffix(" ago").partition(" ")
+    return f"{count} to {old}" if unit.rstrip("s") == old.split(" ")[1].rstrip("s") else f"{count} {unit} to {old}"
+
+
+def ledger_times():
+    """When each status line was written, from every home's fleet ledger; a task's first bulk capture is skipped, since turning the ledger on stamps old lines with that moment."""
+    out = {}
+    for path in glob.glob(os.path.join(HOMES, "state", "fleet-ledger.jsonl")):
+        rows = []
+        try:
+            with open(path, errors="replace") as f:
+                for line in f:
+                    try:
+                        r = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(r, dict) and r.get("event") == "task.status" and isinstance(r.get("ts"), (int, float)):
+                        rows.append((str(r.get("task")), r["ts"], str(r.get("text") or "").strip()[:300]))
+        except OSError:
+            continue
+        first = {}
+        for task, ts, _ in rows:
+            first[task] = min(ts, first.get(task, ts))
+        bulk = {task: sum(1 for t, ts, _ in rows if t == task and ts <= start + 5) > 3 for task, start in first.items()}
+        for task, ts, text in rows:
+            if not (bulk[task] and ts <= first[task] + 5):
+                out[(task, text)] = ts
+    return out
+
+
+def terms(text):
+    return set(re.findall(r"[a-z0-9][a-z0-9._/#-]{3,}", text.lower()))
+
+
+def mate_notes(names, covered=""):
+    """What the mates last reported about an item, newest first: one line per key from every home's status logs, minus lines firstmate's words (covered) already say."""
+    key = names["key"]
+    if not (names["tickets"] or names["prs"] or names["tasks"] or key):
+        return []
+    mention = mention_of(names)
+    strong, weak = [], []
+    logs, times = [], ledger_times()
+    for path in glob.glob(os.path.join(HOMES, "state", "*.status")):
+        try:
+            with open(path, errors="replace") as f:
+                logs.append((os.path.getmtime(path), os.path.basename(path)[:-7], f.read().split("\n")))
+        except OSError:
+            continue
+    for mtime, task, lines in sorted(logs, key=lambda log: log[0]):
+        whole = bool(mention.search(task))
+        last = max((i for i, line in enumerate(lines) if line.strip()), default=-1)
+        dated = [(i, int(m[1])) for i, line in enumerate(lines) if (m := re.match(r"[a-z-]+(?:\s*\[[^\]]*\])*?\s*\[at=([0-9]+)\]", line))]
+        newest = {}
+        for i, line in enumerate(lines):
+            m = STATUS_LINE.match(line)
+            if not m:
+                continue
+            lead = re.match(r"(?:\s*\[[a-z_]+=[^\]]*\])*\s*", m[3])[0]
+            tags = dict(re.findall(r"\[([a-z_]+)=([^\]]*)\]", m[2] + lead))
+            said = tags.get("key", "")
+            sure = whole or (key and said.lower() == key) or bool(mention.search(said))
+            text = plain(re.sub(r"^corr=\S+\s+", "", m[3][len(lead):]))
+            if not text or not (sure or mention.search(text)):
+                continue
+            at = int(tags["at"]) if tags.get("at", "").isdigit() else times.get((task, line.split(":", 1)[1].strip()[:300])) or (mtime if i == last else 0)
+            slot = said or f"#{i}"
+            newest.pop(slot, None)
+            when = ago(at) if at else ""
+            if not at:
+                after = max((t for j, t in dated if j < i), default=0)
+                before = min((t for j, t in dated if j > i), default=mtime)
+                when = around(after, before) if after and after <= before else ""
+            newest[slot] = (sure, {"label": " · ".join(x for x in (task, m[1], when) if x), "summary": gist(text), "text": text})
+        for sure, note in newest.values():
+            (strong if sure else weak).append(note)
+    known = terms(covered)
+    newest = (strong or weak)[-MATE_LINES:][::-1]
+    return [n for n in newest if len(terms(n["summary"])) < 4 or len(terms(n["summary"]) & known) < 0.6 * len(terms(n["summary"]))]
+
+
 def wrap(text, width, indent="  "):
     return textwrap.wrap(text, width, initial_indent=indent, subsequent_indent=indent) or [indent]
 
@@ -307,7 +442,8 @@ def card_json(title, ref, qid):
             "ref": plain(ref), "title": plain(title), "sections": [], "rows": [], "options": [],
             "send": card_send(title, ref, qid), "preview": card_preview(title, ref)}
     if words:
-        spec["sections"].append({"label": "Firstmate" if item else "Why it is here", "text": " ".join(words)})
+        posted = f"Firstmate · board posted {ago(os.path.getmtime(RAW_FILE))}" if item and os.path.exists(RAW_FILE) else "Firstmate"
+        spec["sections"].append({"label": posted if item else "Why it is here", "text": "\n".join(words)})
     if asks and len(item["calls"]) > 1:
         spec["questions"], spec["submit"] = [], act("answers", qid=qid, fp=item["fp"])
         for n, call in enumerate(item["calls"], 1):
@@ -327,6 +463,10 @@ def card_json(title, ref, qid):
         item_call(spec, found["chips"], title, ref, qid)
         if len(spec["sections"]) > 1 and spec["sections"][0]["label"] == "Why it is here":
             del spec["sections"][0]
+    names = names_of(title, ref, qid, item, details)
+    spec["notes"] = mate_notes(names, " ".join(details))
+    taken = {o.get("url") for o in spec["options"]}
+    spec["facts"] = [f for f in card_facts(names, " ".join(details + [n["text"] for n in spec["notes"]])) if f["url"] not in taken]
     return json.dumps(spec)
 
 
@@ -480,21 +620,70 @@ PREVIEWS = os.path.join(STATE, "previews")
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
 
-def card_preview(title, ref):
-    """The newest Lavish artifact for the item's ticket, screenshotted once per version through the Library's preview page."""
-    keys = TICKET.findall(f"{title} {ref}")
+def library(name, default):
     try:
-        with open(os.path.join(LIBRARY, "catalog.json")) as f:
-            arts = json.load(f).get("artifacts", [])
-        base = open(os.path.join(LIBRARY, "public-url")).read().strip()
+        with open(os.path.join(LIBRARY, name)) as f:
+            return json.load(f)
     except (OSError, ValueError):
-        return None
-    if not keys or not base:
-        return None
-    hits = [a for a in arts if a.get("exists") and any(k in str(a.get("title") or "") for k in keys)]
+        return default
+
+
+def artifact_of(keys):
+    """The newest Lavish artifact titled with one of the tickets, and the Library's address."""
+    try:
+        base = open(os.path.join(LIBRARY, "public-url")).read().strip()
+    except OSError:
+        return None, ""
+    hits = [a for a in library("catalog.json", {}).get("artifacts", []) if a.get("exists") and any(k in str(a.get("title") or "") for k in keys)]
+    if not hits or not base:
+        return None, ""
+    return max(hits, key=lambda a: str(a.get("updated") or "")), base
+
+
+def pr_fact(names, texts):
+    """The item's pull request in one line: state, draft, checks and approvals as the Library last read them."""
+    status = library("pr-status.json", {}).get("items", {})
+    for number in sorted(names["prs"], key=int, reverse=True):
+        said = re.search(rf"github\.com/([^/\s]+/[^/\s]+)/pull/{number}\b", texts)
+        known = [k for k in status if k.endswith(f"#{number}")]
+        repo = said[1] if said else known[0].rsplit("#", 1)[0] if len(known) == 1 else ""
+        if not repo:
+            continue
+        st = status.get(f"{repo}#{number}") or {}
+        checks = st.get("checks") or {}
+        bits = [f"#{number}", st.get("label") or st.get("state") or "", "draft" if st.get("is_draft") else "",
+                f"checks {checks['state']}" + (f", {checks['failed']} failed" if checks.get("failed") else "") if checks.get("state") else "",
+                f"{st['approvals']} approval{'' if st['approvals'] == 1 else 's'}" if st.get("approvals") else "",
+                "changes requested" if st.get("changes_requested") else ""]
+        return {"key": "p", "label": "PR", "text": " · ".join(b for b in bits if b), "url": f"https://github.com/{repo}/pull/{number}"}
+    return None
+
+
+def report_fact(names, texts):
+    """The newest report on this machine from a task the item names."""
+    from fm_todo_action import act
+    mention = mention_of(names)
+    said = set(re.findall(r"\bdata/([A-Za-z0-9._-]+)/report\.md", texts))
+    paths = [p for pattern in ("data/*/report.md", "data/remote-secondmates/*/data/*/report.md") for p in glob.glob(os.path.join(HOMES, pattern))]
+    hits = [p for p in paths if os.path.basename(os.path.dirname(p)) in said or mention.search(os.path.basename(os.path.dirname(p)))]
     if not hits:
         return None
-    art = max(hits, key=lambda a: str(a.get("updated") or ""))
+    path = max(hits, key=os.path.getmtime)
+    return {"key": "r", "label": "Report", "text": f"{os.path.basename(os.path.dirname(path))} · written {ago(os.path.getmtime(path))}", "url": act("report", file=path)}
+
+
+def card_facts(names, texts):
+    """The evidence behind an item as one short row each, each opened by its own key."""
+    art, base = artifact_of(names["tickets"])
+    page = {"key": "l", "label": "Page", "text": plain(str(art.get("title") or "")), "url": f"{base}/open/{art.get('id')}"} if art else None
+    return [f for f in (pr_fact(names, texts), report_fact(names, texts), page) if f]
+
+
+def card_preview(title, ref):
+    """The newest Lavish artifact for the item's ticket, screenshotted once per version through the Library's preview page."""
+    art, base = artifact_of(TICKET.findall(f"{title} {ref}"))
+    if not art:
+        return None
     ident = str(art.get("id") or "")
     shot = os.path.join(PREVIEWS, re.sub(r"[^A-Za-z0-9_-]", "_", f"{ident}-{str(art.get('digest') or '')[:12]}") + ".png")
     if not os.path.exists(shot) and os.access(CHROME, os.X_OK):

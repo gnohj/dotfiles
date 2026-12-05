@@ -1,7 +1,7 @@
-From c3813cd8eed612850d4dd2d7ae5ef84f8bf18138 Mon Sep 17 00:00:00 2001
+From d8018eed2e8b9c590e4f54918cd969d3b9565c2e Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 15:35:29 -0600
-Subject: [PATCH 47/56] Footer bar tinted with the theme accent
+Subject: [PATCH 47/57] Footer bar tinted with the theme accent
 
 ---
  filter.go | 8 ++------

@@ -1,7 +1,7 @@
-From 1d6c672c00875f96ab356c92935f5b76e1349ae8 Mon Sep 17 00:00:00 2001
+From 7cfd85fdb1a1c15416bc013492f5ecd58a250bb5 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 14:59:02 -0600
-Subject: [PATCH 39/56] Solid footer-coloured band under the active item
+Subject: [PATCH 39/57] Solid footer-coloured band under the active item
 
 ---
  cursor.go | 16 ++++++++--------

@@ -1,7 +1,7 @@
-From 150a68d71da456d8eb42c55a0fce24f707b8aa3c Mon Sep 17 00:00:00 2001
+From f9fc8eb97da66076b2dd3964f76d65bf070a018a Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sat, 14 Nov 2026 16:39:56 -0600
-Subject: [PATCH 20/56] Stack pinned bars tightly and drop the bottom bar's
+Subject: [PATCH 20/57] Stack pinned bars tightly and drop the bottom bar's
  trailing pad
 
 ---

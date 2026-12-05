@@ -1,7 +1,7 @@
-From 770dc008c1dee0a76d8367635cad486b12e38f6f Mon Sep 17 00:00:00 2001
+From 0f24092dc384db78eea491ace762b7ab6773e9ba Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 15:51:40 -0600
-Subject: [PATCH 52/56] Card note field opens ready, with its own placeholder
+Subject: [PATCH 52/57] Card note field opens ready, with its own placeholder
 
 ---
  field.go  |  3 +++

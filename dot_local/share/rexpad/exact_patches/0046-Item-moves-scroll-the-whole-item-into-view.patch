@@ -1,7 +1,7 @@
-From eb1b49408e29e726fed7586446ead6ef75303088 Mon Sep 17 00:00:00 2001
+From 9c884b4aae19679a54bff0cba37dfa59150b84e8 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 15:33:44 -0600
-Subject: [PATCH 46/56] Item moves scroll the whole item into view
+Subject: [PATCH 46/57] Item moves scroll the whole item into view
 
 ---
  filter.go | 12 +++++++++++-

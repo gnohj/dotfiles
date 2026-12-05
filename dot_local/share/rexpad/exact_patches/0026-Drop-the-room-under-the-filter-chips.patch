@@ -1,7 +1,7 @@
-From 56ecabbbe8836fa8ea5b3af29334bda190a18044 Mon Sep 17 00:00:00 2001
+From d1b55ba58a57f1036b2ebc28128f23e58aa61f78 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 11:48:09 -0600
-Subject: [PATCH 26/56] Drop the room under the filter chips
+Subject: [PATCH 26/57] Drop the room under the filter chips
 
 ---
  tabs.go | 1 -

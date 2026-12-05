@@ -1,7 +1,7 @@
-From 4f5fda5adc958650004f096f14a50b54ee5e53a8 Mon Sep 17 00:00:00 2001
+From 98841d4506842f601f5141c4c1a42089ebb580b2 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sat, 14 Nov 2026 16:36:56 -0600
-Subject: [PATCH 19/56] Filter chips from item categories and pinned groups
+Subject: [PATCH 19/57] Filter chips from item categories and pinned groups
  above and below the list
 
 ---

@@ -1,7 +1,7 @@
-From 4983d6847222dd0ec99d033cbbbfd02802f39c0f Mon Sep 17 00:00:00 2001
+From 1cc4c8a22a32f4f39aeee17ae88fda4865ddc8f8 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 11:50:25 -0600
-Subject: [PATCH 27/56] Sit the filter chips at the foot of the strip
+Subject: [PATCH 27/57] Sit the filter chips at the foot of the strip
 
 ---
  view.go | 12 +++++++-----

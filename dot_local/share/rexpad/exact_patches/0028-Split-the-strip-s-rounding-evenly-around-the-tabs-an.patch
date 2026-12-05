@@ -1,7 +1,7 @@
-From 43dc8fc57038491947b620897b5964bfb084c1cf Mon Sep 17 00:00:00 2001
+From 3ea84704a10cd3f00b5f3abca8bef8a36f4dca23 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 11:51:55 -0600
-Subject: [PATCH 28/56] Split the strip's rounding evenly around the tabs and
+Subject: [PATCH 28/57] Split the strip's rounding evenly around the tabs and
  chips
 
 ---

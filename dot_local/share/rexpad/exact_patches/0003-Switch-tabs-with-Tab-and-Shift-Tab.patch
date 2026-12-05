@@ -1,7 +1,7 @@
-From 772d948cd9a47bd3a9367e09e1365daf9451b8e6 Mon Sep 17 00:00:00 2001
+From 785fe761ddd24e5dc0d67d1d64114bcba46e2d63 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Thu, 5 Nov 2026 17:44:05 -0600
-Subject: [PATCH 03/56] Switch tabs with Tab and Shift-Tab
+Subject: [PATCH 03/57] Switch tabs with Tab and Shift-Tab
 
 ---
  keys.go      |  2 ++

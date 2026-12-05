@@ -1,7 +1,7 @@
-From 3edde30ed040ad79de2225cd0cc5d63cb7e514c5 Mon Sep 17 00:00:00 2001
+From d6000ba64e2100d2d7f9af52666a97ce334cbbab Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 15:13:37 -0600
-Subject: [PATCH 42/56] Enter on a search match steps inside it
+Subject: [PATCH 42/57] Enter on a search match steps inside it
 
 ---
  view.go | 7 +++++++

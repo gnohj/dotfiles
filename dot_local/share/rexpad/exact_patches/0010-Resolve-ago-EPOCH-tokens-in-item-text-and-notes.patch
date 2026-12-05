@@ -1,7 +1,7 @@
-From 2480cefa17ba415a5b19bd0e6616160872a79c38 Mon Sep 17 00:00:00 2001
+From be90b7363db372262b8f82f271cca8a3efada280 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Fri, 6 Nov 2026 12:42:15 -0600
-Subject: [PATCH 10/56] Resolve {ago:EPOCH} tokens in item text and notes
+Subject: [PATCH 10/57] Resolve {ago:EPOCH} tokens in item text and notes
 
 The viewer swaps each token for "Nm ago" on its own copy and redraws by the minute, so the fm-todo board can age every item, not just a group heading.
 ---
