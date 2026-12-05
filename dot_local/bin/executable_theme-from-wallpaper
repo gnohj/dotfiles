@@ -50,13 +50,19 @@ QUERIES = (
     "cyberpunk city", "neon city night", "tokyo night neon", "night skyline", "dark abstract render",
     "nebula", "galaxy", "milky way", "planet space", "earth from space", "aurora borealis",
 )
-CARS = ("jdm", "jdm night", "nissan skyline", "toyota supra", "drift car", "race car night")
+CARS = ("toyota supra road", "nissan skyline road", "jdm track", "drift track", "race track car", "sports car mountain road", "touge")
 # Every BMW refill runs both M2 searches plus one other, so M2s lead the BMW rows.
-BMW_M2 = ("bmw m2", "bmw m2 night")
-BMW = BMW_M2 + ("bmw m3", "bmw m4", "bmw night")
+BMW_M2 = ("bmw m2 track", "bmw m2 road")
+BMW = BMW_M2 + ("bmw m3 track", "bmw m4 track", "bmw m4 road", "bmw mountain road")
 # Car searches also return skylines, police cars and interiors, so a car row needs one of these words and none of the next set.
 VEHICLE = {"car", "cars", "coupe", "sedan", "hatchback", "vehicle", "racecar", "drift", "drifting", "nissan", "toyota", "supra", "honda", "mazda", "subaru", "mitsubishi", "lexus", "ae86", "porsche", "bmw", "ferrari", "lamborghini", "mclaren", "audi", "mercedes"}
-NOT_CAR = {"police", "taxi", "bus", "truck", "suv", "steering", "interior", "dashboard", "traffic"}
+NOT_CAR = {"police", "taxi", "bus", "truck", "suv", "steering", "interior", "dashboard", "traffic", "inside", "parking", "garage", "showroom"}
+# A car row also needs a road, track or landscape in its description.
+SCENE = {
+    "road", "roads", "highway", "winding", "asphalt", "track", "racetrack", "raceway", "circuit", "race", "racing", "motorsport", "mountain", "mountains", "hill", "hills",
+    "valley", "canyon", "cliff", "pass", "alps", "forest", "woods", "trees", "pine", "autumn", "field", "countryside", "landscape", "nature", "scenic", "lake", "river",
+    "coast", "coastal", "beach", "ocean", "sea", "shore", "desert", "dunes", "snow", "snowy", "fog", "foggy", "misty", "sunset", "sunrise", "dusk",
+}
 NOT_BMW = NOT_CAR | {"nissan", "toyota", "supra", "honda", "mazda", "subaru", "mitsubishi", "lexus", "porsche", "ferrari", "lamborghini", "mclaren", "audi", "mercedes"}
 PEOPLE = {"boy", "child", "children", "couple", "face", "girl", "guy", "lady", "man", "men", "model", "people", "person", "portrait", "selfie", "woman", "women"}
 FILLER = {
@@ -173,9 +179,9 @@ def fits(photo):
         return photo["raw"].startswith("https://") and photo["thumb"].startswith("https://")
     words = set(re.findall(r"[a-z0-9]+", photo["alt"].lower()))
     if photo["query"] in CARS:
-        return bool(words & VEHICLE) and not words & (NOT_CAR | PEOPLE)
+        return bool(words & VEHICLE) and bool(words & SCENE) and not words & (NOT_CAR | PEOPLE)
     if photo["query"] in BMW:
-        return bool(words & (VEHICLE | {"m2", "m3", "m4"})) and not words & (NOT_BMW | PEOPLE)
+        return bool(words & (VEHICLE | {"m2", "m3", "m4"})) and bool(words & SCENE) and not words & (NOT_BMW | PEOPLE)
     return photo["query"] in QUERIES and not words & PEOPLE
 
 
