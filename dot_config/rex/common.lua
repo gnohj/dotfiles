@@ -144,8 +144,8 @@ end
 
 -- Toggle popup in one floating layer that Rex frames and closes on exit; bounds are {x,y,w,h}.
 M.POPUP_LABEL = "popup"
-M.POPUP_LABELS = { [M.POPUP_LABEL] = true, lazygit = true, sessions = true, ["fm-chat"] = true }
-M.KEPT_LABELS = { lazygit = true, sessions = true }
+M.POPUP_LABELS = { [M.POPUP_LABEL] = true, lazygit = true, sesh = true, ["fm-chat"] = true }
+M.KEPT_LABELS = { lazygit = true }
 -- lazygit keeps its last panel across a hide and has no remote control, so once hidden it is sent its own jump-to-Files key.
 M.KEPT_RESET_KEY = { lazygit = "2" }
 
@@ -256,8 +256,8 @@ local function has_other_visible_pane(window, layer)
   return false
 end
 
--- Hides a shown kept popup, found by label or as the layer holding the calling block; focus goes back only if the popup had it and stay is unset, and it is closed once the tab has no other pane, since detaching the last one would close the tab.
-function M.hide_kept_popup(ctx, label, stay)
+-- Hides a shown kept popup, found by label or as the layer holding the calling block; focus goes back only if the popup had it, and it is closed once the tab has no other pane, since detaching the last one would close the tab.
+function M.hide_kept_popup(ctx, label)
   local window = M.tab_of_block(M.windows(), ctx.block_id)
   local layer = kept_layer(window, label, ctx.block_id)
   if layer == nil then return false end
@@ -267,7 +267,7 @@ function M.hide_kept_popup(ctx, label, stay)
   end
   local focused = window.focused_block_id == layer.blocks[1].block_id
   M.fail(detach_kept(ctx.session_id, layer.blocks[1]))
-  if focused and not stay then M.restore_popup_source(window) end
+  if focused then M.restore_popup_source(window) end
   return true
 end
 

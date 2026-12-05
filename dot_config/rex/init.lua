@@ -111,7 +111,7 @@ rex.bind(P .. "shift+x", "close_tab")
 rex.bind(P .. "shift+n", "new_session_here")
 
 -- Sessions: ctrl+t session picker, cmd+k Rex's own session picker (cmd+p stays Rex's Go to Anything), cmd+shift+n project palette, and each entries.toml alias as prefix, space, alias.
-rex.bind("ctrl+t", "session_picker")
+rex.bind("ctrl+t", "sesh_picker")
 rex.bind("cmd+k", "switch_session", { action = "session.switch" })
 rex.bind("cmd+shift+n", "project_picker")
 for _, a in ipairs(entry_aliases) do

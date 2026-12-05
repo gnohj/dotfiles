@@ -267,7 +267,6 @@ scripts/open-tmux-attach.sh
 # tmux, sesh and gitmux retired 2026-11-13: Rex is the only multiplexer and the Rex picker reads its own entries and git status.
 .config/nvim/lua/plugins/tmux-navigator.lua
 .config/rex/sesh.lua
-.config/sesh/sesh.toml
 .config/sesh/dev.sh
 .config/sesh/sesh-spawn.sh
 .config/sesh/startup.sh
@@ -301,6 +300,12 @@ scripts/open-tmux-attach.sh
 .config/sesh/sesh-aliases.sh
 .local/bin/mux/rex/rex-sesh-ctl
 .local/bin/mux/rex/rex-sesh-picker.sh
+
+# Own ctrl+t picker retired 2026-12-04 for sesh 2.35's Rex backend.
+.local/bin/mux/rex/rex-session-picker.sh
+.local/bin/mux/rex/rex-session-aliases
+.local/bin/mux/rex/rex-snapshot.lua
+.local/bin/mux/rex/git_status.py
 .local/bin/mux/rex/sesh_gitmux.py
 .local/bin/mux/shared/notify-idle-emit.sh
 .local/bin/mux/shared/notify-idle.sh

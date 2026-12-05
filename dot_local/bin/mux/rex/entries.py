@@ -1,4 +1,4 @@
-"""Session entries from ~/.config/rex/entries.toml, for rex-session-picker.sh and rex-session-ctl.
+"""Session entries from ~/.config/rex/entries.toml, for rex-session-ctl.
 
 Run directly it prints them as a JSON list, one object per [[session]] with its raw keys.
 """

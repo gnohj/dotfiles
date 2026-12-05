@@ -1,4 +1,4 @@
--- Session entries on Rex: the ctrl+t session picker, and one palette action per entries.toml entry.
+-- Session entries on Rex: the ctrl+t sesh picker, and one palette action per entries.toml entry.
 local c = require("common")
 local sessions = require("sessions")
 
@@ -52,7 +52,7 @@ local function open_session(name, dir, startup, background)
   if not background then rex.client.queue("session.select", { session_id = s.session_id }) end
 end
 
--- entries.toml entries, read from the same file rex-session-picker.sh uses.
+-- entries.toml entries, the same file sesh imports.
 local function read_entries(path)
   local f = io.open(path)
   if f == nil then return {} end
@@ -118,18 +118,14 @@ function M.setup()
     end,
   }
 
-  -- rex-session-picker.sh as a kept popup, 48% x 70% centred, its session calls answered by rex-session-ctl; it restarts out of sight after each use, and F12 refreshes its rows when shown again.
+  -- sesh's picker, 48% x 70% centred; the session it opens from is recorded first so ctrl+enter returns to it.
   rex.action{
-    name = "session_picker",
-    title = "Session Picker",
+    name = "sesh_picker",
+    title = "Sesh Picker",
     category = "Sessions",
-    run = function(ctx, args)
-      if c.hide_kept_popup(ctx, "sessions") then return end
+    run = function(ctx)
       sessions.leave_session(ctx)
-      -- rex-session-ctl marks REX_POPUP_MOVED when it switches focus, so the hide leaves focus there; REX_SESSION is passed since Rex no longer exports it.
-      local run = 'export REX_SESSION="$0"; fast=0; while :; do m=$(mktemp); s=$(date +%s); REX_POPUP_MOVED="$m" "$HOME/.local/bin/mux/rex/rex-session-picker.sh"; r=1; [ -s "$m" ] && r=0; rm -f "$m"; if [ $(($(date +%s) - s)) -lt 1 ]; then fast=$((fast + 1)); else fast=0; fi; [ "$fast" -ge 2 ] && break; "${REX_BIN_DIR:+$REX_BIN_DIR/}rex" do -s "${REX_SESSION:-$REX_BLOCK}" -b "$REX_BLOCK" popup_hide restore="$r" >/dev/null 2>&1 || break; done'
-      local block, reused = c.kept_popup(ctx, 0.26, 0.15, { "/bin/sh", "-c", run, ctx.session_id }, { label = "sessions", key = "picker" })
-      if reused then rex.call("block.event", { session_id = ctx.session_id, block_id = block, event = { type = "key", payload = { key = "f12" } } }) end
+      c.popup(ctx, 0.26, 0.15, { "/bin/sh", "-c", 'PATH="$HOME/.local/bin/mux/rex/sesh-shim:$PATH" exec sesh picker' }, { label = "sesh" })
     end,
   }
 

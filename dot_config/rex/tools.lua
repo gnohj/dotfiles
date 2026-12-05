@@ -96,14 +96,13 @@ function M.setup()
     end,
   }
 
-  -- Kept popups call this when their program quits, before starting it again out of sight; restore=0 leaves focus where the program moved it.
+  -- Kept popups call this when their program quits, before starting it again out of sight.
   rex.action{
     name = "popup_hide",
     title = "Hide Kept Popup",
     category = "Tools",
-    args = { restore = "string?" },
-    run = function(ctx, args)
-      c.hide_kept_popup(ctx, nil, args.restore == "0")
+    run = function(ctx)
+      c.hide_kept_popup(ctx, nil)
     end,
   }
 

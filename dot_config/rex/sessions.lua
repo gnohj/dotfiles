@@ -114,22 +114,6 @@ function M.setup()
     end,
   }
 
-  -- Called by rex-session-ctl before the picker deletes the session it runs in; the CLI names no host, so the ref is found by id.
-  rex.action{
-    name = "return_from_session",
-    title = "Return From a Closing Session",
-    category = "Sessions",
-    args = { session_id = "string" },
-    run = function(ctx, args)
-      local id = (args.session_id:gsub("^session:", ""))
-      local here = id
-      for _, ref in ipairs(left_sessions()) do
-        if ref == id or ref:sub(-#id - 1) == "~" .. id then here = ref end
-      end
-      return_from(ctx, here)
-    end,
-  }
-
   rex.action{
     name = "close_session",
     title = "Close Session and Return to the Last",

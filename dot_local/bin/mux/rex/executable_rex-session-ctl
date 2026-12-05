@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# rex-session-ctl - answers rex-session-picker.sh's session calls against Rex (ids as rex-snapshot.lua writes them); needs Rex Remote Control on.
+# rex-session-ctl - session switches and entry opens for the Rex keymap (ctrl+enter, entry alias keys), across `rex hosts`; needs Rex Remote Control on.
 set -uo pipefail
 
 rex="${REX_BIN_DIR:+$REX_BIN_DIR/}rex"
@@ -20,20 +20,6 @@ app_try() {
 
 app_do() {
   app_try "$@" || die "$out"
-  moved
-}
-
-# Tells the picker popup focus went elsewhere, so it skips returning to the pane it opened from.
-moved() {
-  [ -z "${REX_POPUP_MOVED:-}" ] || echo 1 >"$REX_POPUP_MOVED"
-}
-
-# Key actions run on the Mac's server, so it alone keeps the session history; a Dev Box picker reaches it as the Mac host.
-home_do() {
-  local home=() client
-  [ "$(uname)" = Darwin ] || home=(-S Mac)
-  client=$("$here/rex-app-client" "${home[1]:-}")
-  [ -z "$client" ] || "$rex" --autostart=false ${home[@]+"${home[@]}"} do -C "$client" "$@" >/dev/null 2>&1
 }
 
 # Splits a session id into $sid and the -S flags for its host: "<host>~<id>" lives on that `rex hosts` entry, a bare id here.
@@ -58,13 +44,12 @@ remote() {
   "$rex" --autostart=false ${server[@]+"${server[@]}"} "$@"
 }
 
-
-# A cached picker row can name a closed session; the server says so in 30ms (the app's select stalls 5s), so exit 3 and rex-session-picker.sh re-resolves it.
+# A recorded session can be closed by now; the server says so in 30ms (the app's select stalls 5s), so exit 3.
 select_session() {
   local out
   out=$(remote do "$here/rex-select-session.lua" session="$sid" client="$("$here/rex-app-client" "$host")" 2>&1)
   case "$out" in
-    ok) moved ;;
+    ok) ;;
     missing) exit 3 ;;
     no-app) die "No Rex desktop app is connected." ;;
     *) die "$out" ;;
@@ -72,35 +57,9 @@ select_session() {
 }
 
 case "${1:-} ${2:-}" in
-  "api snapshot")
-    exec "$rex" --autostart=false do "$here/rex-snapshot.lua"
-    ;;
-  "workspace list")
-    printf '{"result":{"workspaces":[]}}\n'
-    ;;
   "workspace focus")
     on_host "$3"
     select_session
-    ;;
-  "workspace close")
-    on_host "$3"
-    # The picker's own session: go back to the last one first, else Rex lands on a neighbour once it is gone.
-    [ "${#server[@]}" != 0 ] || [ "session:$sid" != "$("$rex" --autostart=false session inspect "${REX_SESSION:-${REX_BLOCK:-}}" --json 2>/dev/null | jq -r '.session_id // empty')" ] || home_do return_from_session session_id="$sid"
-    remote kill "session:$sid" >/dev/null 2>&1
-    ;;
-  "tab focus")
-    on_host "${3%%:*}"
-    remote api call -s "session:$sid" session.focus_window "{\"window_id\":\"window:${3#*:}\"}" >/dev/null 2>&1
-    select_session
-    ;;
-  "agent focus")
-    on_host "${3%%:*}"
-    remote focus -s "session:$sid" "block:${3#*:}" >/dev/null 2>&1
-    select_session
-    ;;
-  "pane close")
-    on_host "${3%%:*}"
-    remote block close -s "session:$sid" "block:${3#*:}" >/dev/null 2>&1
     ;;
   "layout --entry")
     # A rex_host entry opens on that host as rex_label (else its name), its dir sent as ~/... so the host's own session_open resolves it.
@@ -110,10 +69,6 @@ case "${1:-} ${2:-}" in
     [ -z "$host" ] || server=(-S "$host")
     args=$(jq -c --arg home "$HOME" '(.rex_host // "") as $pinned | {label: (.rex_label // .name), dir: (.path | if $pinned == "" and (. == "~" or startswith("~/")) then $home + .[1:] else . end | rtrimstr("/") | if . == "" then "/" else . end), startup: (.startup_command // "")}' <<<"$entry")
     app_do session_open --args "$args"
-    ;;
-  layout*)
-    dir="${2%/}"
-    app_do session_open --args "$(jq -cn --arg d "$dir" '{label: ($d | split("/") | last), dir: $d}')"
     ;;
   *)
     die "rex-session-ctl: unsupported call: $*"
