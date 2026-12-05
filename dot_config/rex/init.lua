@@ -47,11 +47,12 @@ rex.bind("ctrl+space", "last_tab")
 rex.bind("ctrl+0", "close_other_tabs")
 rex.bind(P .. "0", "close_other_tabs")
 
--- Panes: split right, split down + prefix+= alias, close, zoom, float.
+-- Panes: split right, split down + prefix+= alias, close (cmd+w too, skipping the app's close confirmation), zoom, float.
 rex.bind(P .. "v", "pane.split", { direction = "auto" })
 rex.bind(P .. "-", "pane.split", { direction = "down" })
 rex.bind(P .. "=", "pane.split", { direction = "down" })
 rex.bind(P .. "x", "close_pane")
+rex.bind("cmd+w", "close_pane")
 rex.bind(P .. "z", "pane.zoom")
 rex.bind(P .. "f", "pane.float")
 rex.bind(P .. "shift+m", "float_minimize")
