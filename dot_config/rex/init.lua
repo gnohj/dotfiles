@@ -107,7 +107,7 @@ rex.bind(P .. "g", "switch_session", { action = "session.switch" })
 rex.bind("ctrl+enter", "last_session")
 rex.bind("ctrl+[Semicolon]", "next_attention")
 rex.bind(P .. "shift+d", "close_session")
-rex.bind(P .. "shift+x", "close_tab")
+rex.bind(P .. "shift+x", "client.tab.close")
 rex.bind(P .. "shift+n", "new_session_here")
 
 -- Sessions: ctrl+t session picker, cmd+k Rex's own session picker (cmd+p stays Rex's Go to Anything), cmd+shift+n project palette, and each entries.toml alias as prefix, space, alias.

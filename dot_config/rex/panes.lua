@@ -1,6 +1,5 @@
 -- Pane actions: close pane-or-tab, last-pane toggle, and ctrl+h/j/k/l navigation that yields to vim/ssh.
 local c = require("common")
-local sessions = require("sessions")
 
 local M = {}
 
@@ -259,7 +258,7 @@ function M.setup()
     end,
   }
 
-  -- block.close takes a tab with its last pane; an emptied session lingers, so close it and return to the last.
+  -- block.close takes a tab with its last pane and leaves an emptied session open, matching Keep session.
   rex.action{
     name = "close_pane",
     title = "Close Pane or Last-Pane Tab",
@@ -272,8 +271,6 @@ function M.setup()
       end
       c.fail(select(2, rex.call("block.close", { session_id = ctx.session_id, block_id = ctx.block_id })))
       if was_popup then c.restore_popup_source(window) end
-      local view = rex.session.view{}
-      if view == nil or type(view.windows) ~= "table" or #view.windows == 0 then sessions.close_session(ctx) end
     end,
   }
 

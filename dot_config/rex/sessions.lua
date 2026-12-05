@@ -120,20 +120,6 @@ function M.setup()
     category = "Sessions",
     run = function(ctx, args) M.close_session(ctx) end,
   }
-
-  -- Closing the only tab closes the session, so it takes the same way back.
-  rex.action{
-    name = "close_tab",
-    title = "Close Tab or Last-Tab Session",
-    category = "Sessions",
-    run = function(ctx, args)
-      if #c.windows().windows > 1 then
-        rex.client.queue("client.tab.close")
-        return
-      end
-      M.close_session(ctx)
-    end,
-  }
 end
 
 return M
