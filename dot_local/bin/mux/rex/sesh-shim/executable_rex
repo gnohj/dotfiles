@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# rex as sesh 2.35 sees it: session labels carry entries.lua's glyph ("🌿 dotfiles") but sesh matches bare names, so names resolve with the glyph ignored, new sessions go through session_open, and captures get the -s sesh omits.
+# rex as sesh 2.35 sees it: session labels carry entries.lua's glyph ("🌿 dotfiles") but sesh matches bare names, so names resolve with the glyph ignored, a label with no glyph is listed with a default one, new sessions go through session_open, and captures get the -s sesh omits.
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$here" | paste -sd: -)
 export PATH
 
 bare='sub("^[^[:alnum:]]*"; "")'
+plain_glyph="✨"
 fresh_dir="${XDG_STATE_HOME:-$HOME/.local/state}/sesh-shim"
 
 resolve() {
@@ -13,7 +14,7 @@ resolve() {
     *)
       local id
       id=$(rex --autostart=false session ls --json --short=false 2>/dev/null |
-        jq -r --arg n "$1" "first(.sessions[]? | select(.label == \$n or (.label | $bare) == \$n) | .session_id) // empty")
+        jq -r --arg n "$1" "first(.sessions[]? | select((.label | $bare) == (\$n | $bare)) | .session_id) // empty")
       printf '%s' "${id:-$1}"
       ;;
   esac
@@ -42,6 +43,11 @@ case "${1:-} ${2:-}" in
     exec rex "${lead[@]}" session rename "$(resolve "$3")" "${@:4}"
     ;;
 esac
+
+if [ "${1:-} ${2:-}" = "do -e" ] && [[ "${3:-}" == *session.attach_all* ]]; then
+  rex "${lead[@]}" "$@" | jq -c ".sessions[]?.label |= if ($bare) == . then \"$plain_glyph \" + . else . end"
+  exit "${PIPESTATUS[0]}"
+fi
 
 # sesh types a startup command into any session it thinks it opened; only a session created just above may take one, never a running program.
 if [ "${1:-}" = send ]; then
