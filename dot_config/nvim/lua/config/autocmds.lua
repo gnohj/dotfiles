@@ -413,3 +413,55 @@ else
     { once = true, callback = jump_to_draft_end }
   )
 end
+
+local write_msg = { buf = nil, win = nil, timer = nil }
+local function close_write_msg()
+  if write_msg.timer then
+    write_msg.timer:stop()
+  end
+  if write_msg.win and vim.api.nvim_win_is_valid(write_msg.win) then
+    vim.api.nvim_win_close(write_msg.win, true)
+  end
+  write_msg.win = nil
+end
+local write_msg_group = augroup("write_msg")
+vim.api.nvim_create_autocmd("CmdlineEnter", {
+  group = write_msg_group,
+  callback = close_write_msg,
+})
+vim.api.nvim_create_autocmd("BufWritePost", {
+  group = write_msg_group,
+  callback = function(ev)
+    local path = vim.api.nvim_buf_get_name(ev.buf)
+    local text = string.format(
+      ' "%s" %dL, %dB written',
+      vim.fn.fnamemodify(path, ":~:."),
+      vim.api.nvim_buf_line_count(ev.buf),
+      math.max(vim.fn.getfsize(path), 0)
+    )
+    if not (write_msg.buf and vim.api.nvim_buf_is_valid(write_msg.buf)) then
+      write_msg.buf = vim.api.nvim_create_buf(false, true)
+    end
+    vim.api.nvim_buf_set_lines(write_msg.buf, 0, -1, false, { text })
+    local cfg = {
+      relative = "editor",
+      row = vim.o.lines - 1,
+      col = 0,
+      width = vim.o.columns,
+      height = 1,
+      style = "minimal",
+      focusable = false,
+      zindex = 250,
+    }
+    if write_msg.win and vim.api.nvim_win_is_valid(write_msg.win) then
+      vim.api.nvim_win_set_config(write_msg.win, cfg)
+    else
+      cfg.noautocmd = true
+      write_msg.win = vim.api.nvim_open_win(write_msg.buf, false, cfg)
+      vim.wo[write_msg.win].winhighlight = "Normal:NoiceCmdline"
+    end
+    write_msg.timer = write_msg.timer or vim.uv.new_timer()
+    write_msg.timer:stop()
+    write_msg.timer:start(3000, 0, vim.schedule_wrap(close_write_msg))
+  end,
+})

@@ -16,6 +16,12 @@ return {
           search_up = { view = "cmdline_popup" },
         },
       },
+      routes = {
+        {
+          filter = { event = "msg_show", kind = "bufwrite" },
+          opts = { skip = true },
+        },
+      },
       presets = {
         -- false shows the / search as a popup, true as a bottom search bar.
         bottom_search = false,
