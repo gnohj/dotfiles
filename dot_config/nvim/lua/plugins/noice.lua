@@ -9,10 +9,17 @@ return {
       end
     end,
     opts = {
+      cmdline = {
+        view = "cmdline",
+        format = {
+          search_down = { view = "cmdline_popup" },
+          search_up = { view = "cmdline_popup" },
+        },
+      },
       presets = {
-        -- This is the search bar or popup that shows up when you press /
-        -- Setting this to false makes it a popup and true the search bar at the middle
+        -- false shows the / search as a popup, true as a bottom search bar.
         bottom_search = false,
+        lsp_doc_border = true,
       },
       messages = {
         -- NOTE: If you enable messages, then the cmdline is enabled automatically.
@@ -38,7 +45,7 @@ return {
         },
       },
       views = {
-        -- This sets the position for the search popup that shows up with / or with :
+        -- This sets the position for the search popup that shows up with /
         cmdline_popup = {
           position = {
             row = "40%",
