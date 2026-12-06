@@ -77,10 +77,11 @@ return {
             enabled = true,
             module = "blink.cmp.sources.lsp",
             kind = "LSP",
-            -- Markdown gets 0 so markdown-oxide can fire its `[` trigger
-            -- character right after `[[` — without this, blink-cmp swallows
-            -- the request until you've typed 2 chars of the note name.
+            -- 0 after a trigger character and in markdown, so markdown-oxide's `[[` completion fires at once.
             min_keyword_length = function(ctx)
+              if ctx.trigger.initial_kind == "trigger_character" then
+                return 0
+              end
               return ctx.bufnr and vim.bo[ctx.bufnr].filetype == "markdown"
                   and 0
                 or 2
