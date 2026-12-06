@@ -4,7 +4,7 @@
   theme-from-wallpaper <image>   write <name>-colors.sh into ~/Pictures/wallpapers/schemes, link it into ~/.config/colorscheme/list, print its file name
   theme-from-wallpaper --unused  list wallpapers in ~/Pictures/wallpapers that no scheme uses yet
   theme-from-wallpaper --regenerate  rewrite every generated scheme from its wallpaper, after a change to this generator
-  theme-from-wallpaper --online  suggest thirteen 5K wallpapers, five photos, three cars and three BMWs from Unsplash then two anime ones from Wallhaven, one of them Gundam, as "label<TAB>preview image" rows, starred favorites first; passing a preview image as <image> downloads the full one into ~/Pictures/wallpapers first
+  theme-from-wallpaper --online  suggest thirteen 5K wallpapers, five photos, a car and a BMW from Unsplash then six anime ones from Wallhaven, one each from Gundam, night, city and open searches, as "label<TAB>preview image" rows, starred favorites first; passing a preview image as <image> downloads the full one into ~/Pictures/wallpapers first
   theme-from-wallpaper --favorite <preview>  star or unstar a suggestion; a starred one comes back at the top of the next --online, an unstarred one is dropped then
   theme-from-wallpaper --rows    print the rows of the last --online again, with stars as they are now
   theme-from-wallpaper --favorites  print kept favorites as "preview image<TAB>label" rows, first dropping unstarred ones unless --keep follows
@@ -41,9 +41,9 @@ POOL = os.path.join(CACHE, "pool.json")
 DOWNLOADED = os.path.join(WALLPAPERS[0], ".unsplash")
 UNSPLASH = os.environ.get("UNSPLASH_API", "https://api.unsplash.com")
 WALLHAVEN = os.environ.get("WALLHAVEN_API", "https://wallhaven.cc/api/v1")
-COUNTS = {"photo": 5, "car": 3, "bmw": 3, "anime": 2}
-# One anime row is Gundam while Wallhaven has unseen dark ones, the other any anime.
-ANIME_QUERIES = ("gundam", "anime")
+COUNTS = {"photo": 5, "car": 1, "bmw": 1, "anime": 6}
+# Anime rows take one of each search first; "anime" is the open search across every tag.
+ANIME_QUERIES = ("gundam", "night", "city", "anime")
 GENERIC_TAGS = {"anime", "anime girls", "anime boys", "digital art", "artwork", "fan art", "illustration", "2d", "video games", "video game girls", "women", "men", "mechs", "mecha", "robot"}
 # Each term was checked against real results; ones that came back bright, toy-like or full of portraits were dropped.
 QUERIES = (
@@ -196,16 +196,20 @@ def brightness(path):
 def refill_anime(pool, query):
     """Top up the anime pool from Wallhaven's most favorited SFW anime wallpapers matching query, or any when query is "anime"; returns the reason when it fails."""
     known = set(pool["seen"]) | {p["id"] for p in pool["photos"]} | downloaded()
-    # Only a few pages of 5K Gundam exist, so that search walks them until one has something new; the open search samples one of many.
-    pages = random.sample(range(1, 5), 4) if query != "anime" else [random.randint(1, 60)]
-    fresh = []
-    for page in pages:
+    # Searches run from 2 to 200+ pages, so each remembers its last page and up to four random unseen ones are walked until one has something new.
+    pages = pool.setdefault("pages", {})
+    tried, fresh = set(), []
+    while not fresh and len(tried) < min(4, pages.get(query, 1)):
+        page = random.choice([n for n in range(1, pages.get(query, 1) + 1) if n not in tried])
+        tried.add(page)
         params = {"q": "" if query == "anime" else query, "categories": "010", "purity": "100", "atleast": f"{WIDTH}x2880", "sorting": "favorites", "page": page}
         status, body = curl(f"{WALLHAVEN}/search?{urllib.parse.urlencode(params)}")
         if status != 200:
             return {0: "could not reach Wallhaven", 429: "Wallhaven rate limit reached, try again in a minute"}.get(status, f"Wallhaven answered HTTP {status}")
         try:
-            results = json.loads(body)["data"]
+            answer = json.loads(body)
+            results = answer["data"]
+            pages[query] = max(1, int(answer["meta"]["last_page"]))
         except (ValueError, KeyError, TypeError):
             return "Wallhaven sent an answer this script cannot read"
         for wall in results:
@@ -220,8 +224,6 @@ def refill_anime(pool, query):
             if re.fullmatch(r"[a-z0-9]+", entry["wid"]) and w >= WIDTH and 1.4 <= w / h <= 2.2 and entry["id"] not in known and fits(entry):
                 known.add(entry["id"])
                 fresh.append(entry)
-        if fresh:
-            break
     with tempfile.TemporaryDirectory() as tmp:
         fetch = []
         for n, entry in enumerate(fresh):
@@ -295,17 +297,19 @@ def suggest():
         with open(POOL) as f:
             pool = json.load(f)
         taken_ids = downloaded()
-        pool = {"photos": [p for p in pool["photos"] if fits(p) and p["id"] not in taken_ids], "seen": list(pool["seen"])}
+        pool = {"photos": [p for p in pool["photos"] if fits(p) and p["id"] not in taken_ids], "seen": list(pool["seen"]), "pages": dict(pool.get("pages", {}))}
     except (OSError, ValueError, KeyError, TypeError):
         pool = {"photos": [], "seen": []}
     for kind, queries in (("photo", QUERIES), ("car", CARS), ("bmw", BMW_M2 + (random.choice(BMW[2:]),))):
         have = [p for p in pool["photos"] if group(p) == kind]
-        if key and (len(have) < COUNTS[kind] or len({p["query"] for p in have}) < 3):
+        if key and (len(have) < COUNTS[kind] or len({p["query"] for p in have}) < min(3, COUNTS[kind])):
             problems.append(refill(pool, key, queries))
     for query in ANIME_QUERIES:
         if not any(anime(p) and p["query"] == query for p in pool["photos"]):
             problems.append(refill_anime(pool, query))
-    problems = [p for p in problems if p]
+    if sum(anime(p) for p in pool["photos"]) < COUNTS["anime"]:
+        problems.append(refill_anime(pool, "anime"))
+    problems =[p for p in problems if p]
     # One per search first, so a single open shows different kinds of picture.
     picks = []
     for kind, count in COUNTS.items():
