@@ -24,7 +24,7 @@ vim.opt.wrap = false
 
 -- enable neovim mouse scrolling inside the multiplexer
 vim.opt.mouse = "a"
-vim.opt.mousescroll = "ver:3,hor:0"
+vim.opt.mousescroll = "ver:1,hor:0"
 -- free the right mouse button from the popup menu so it can be mapped to
 -- right-drag-select-and-copy (see keymaps.lua), which reaches nvim because mouse=a
 vim.opt.mousemodel = "extend"
