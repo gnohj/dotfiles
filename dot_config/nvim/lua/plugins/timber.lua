@@ -25,7 +25,7 @@ return {
       function()
         require("timber.actions").insert_log({ position = "below" })
       end,
-      mode = "n",
+      mode = { "n", "v" },
       desc = "[P]Insert log statement",
     },
     {
