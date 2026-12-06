@@ -4,7 +4,7 @@
   theme-from-wallpaper <image>   write <name>-colors.sh into ~/Pictures/wallpapers/schemes, link it into ~/.config/colorscheme/list, print its file name
   theme-from-wallpaper --unused  list wallpapers in ~/Pictures/wallpapers that no scheme uses yet
   theme-from-wallpaper --regenerate  rewrite every generated scheme from its wallpaper, after a change to this generator
-  theme-from-wallpaper --online [--match]  suggest thirteen 5K wallpapers, five photos, a car and a BMW from Unsplash then six anime ones from Wallhaven, one each from Gundam, night, city and open searches, as "label<TAB>preview image" rows, starred favorites first; passing a preview image as <image> downloads the full one into ~/Pictures/wallpapers first; --match keeps to colors like the active theme's wallpaper
+  theme-from-wallpaper --online [--match]  suggest twenty wallpapers, five 5K photos, a car and a BMW from Unsplash, then from Wallhaven three 5K robots, five 4K-and-up cyborg girls, two 4K-and-up Final Fantasy and three 5K anime ones from night, city and open searches, as "label<TAB>preview image" rows, starred favorites first; passing a preview image as <image> downloads the full one into ~/Pictures/wallpapers first; --match keeps to colors like the active theme's wallpaper
   theme-from-wallpaper --tint    print the colors --match searches for, as a swatch and a name
   theme-from-wallpaper --favorite <preview>  star or unstar a suggestion; a starred one comes back at the top of the next --online, an unstarred one is dropped then
   theme-from-wallpaper --rows    print the rows of the last --online again, with stars as they are now
@@ -17,6 +17,7 @@
 The background comes from the image's dark tones. Red, orange, yellow and green stay classic hues so status keeps its meaning; blue is the image's main hue, body text is a soft tint of it in a slot of its own, and cyan and magenta start at their classic hues and move until they sit 30 degrees clear of every other role. Every text color is pushed until it clears 4.5:1 on the background.
 """
 import collections
+import concurrent.futures
 import json
 import math
 import os
@@ -44,9 +45,15 @@ POOL = os.path.join(CACHE, "pool.json")
 DOWNLOADED = os.path.join(WALLPAPERS[0], ".unsplash")
 UNSPLASH = os.environ.get("UNSPLASH_API", "https://api.unsplash.com")
 WALLHAVEN = os.environ.get("WALLHAVEN_API", "https://wallhaven.cc/api/v1")
-COUNTS = {"photo": 5, "car": 1, "bmw": 1, "anime": 6}
-# Anime rows take one of each search first; "anime" is the open search across every tag.
-ANIME_QUERIES = ("gundam", "night", "city", "anime")
+COUNTS = {"photo": 5, "car": 1, "bmw": 1, "mech": 3, "cyborg": 5, "ff": 2, "anime": 3}
+TOTAL = sum(COUNTS.values())
+# Plain "evangelion" or "robot girl" returns pilots or any robot, so those need tags; cyborg girls and Final Fantasy have too few 5K results, so they take 4K; "110" adds the general category, where game and 3D art lives.
+SEARCHES = {
+    "mech": (("gundam", "mecha", "robot", "evangelion +mecha"), "110", (5120, 2880)),
+    "cyborg": (("+cyborg +anime girls", "+robot +anime girls", "+cyborg +women", "+mecha girls", "+nier automata"), "110", (3840, 2160)),
+    "ff": (("final fantasy",), "110", (3840, 2160)),
+    "anime": (("night", "city", "anime"), "010", (5120, 2880)),
+}
 GENERIC_TAGS = {"anime", "anime girls", "anime boys", "digital art", "artwork", "fan art", "illustration", "2d", "video games", "video game girls", "women", "men", "mechs", "mecha", "robot"}
 # Each term was checked against real results; ones that came back bright, toy-like or full of portraits were dropped.
 QUERIES = (
@@ -156,16 +163,19 @@ def tint():
 
 
 def looks_like(thumb, color):
-    """Whether a picture's main hue sits within 35 degrees of the color's and it is not much more saturated; a grey target takes only grey pictures."""
+    """Whether most of a picture's most saturated third sits within 35 degrees of the color's hue, and it is not much more saturated; a mean alone lets green and purple pass as blue. A grey target takes only grey pictures."""
     try:
-        h, c = main_hue(pixels(thumb))
+        px = pixels(thumb)
+        h, c = main_hue(px)
     except (subprocess.CalledProcessError, FileNotFoundError, ZeroDivisionError):
         return False
     if c > color["chroma"] + 0.12:
         return False
     if color["hue"] is None:
         return h is None or c <= 0.05
-    return h is not None and abs((h - color["hue"] + 180) % 360 - 180) <= 35
+    vivid = sorted(px, key=lambda p: -math.hypot(p[1], p[2]))[: len(px) * 30 // 100]
+    near = sum(math.hypot(a, b) > 0.02 and abs((math.degrees(math.atan2(b, a)) - color["hue"] + 180) % 360 - 180) <= 35 for _, a, b in vivid)
+    return near >= 0.6 * len(vivid)
 
 
 def save(path, data):
@@ -228,8 +238,16 @@ def anime(photo):
     return photo.get("source") == "wallhaven"
 
 
+def search(query):
+    """(group, queries, categories, smallest size) for a Wallhaven query; one no group lists anymore counts as anime."""
+    for kind, spec in SEARCHES.items():
+        if query in spec[0]:
+            return (kind, *spec)
+    return ("anime", (), "010", (WIDTH, 2880))
+
+
 def group(photo):
-    return "anime" if anime(photo) else "car" if photo["query"] in CARS else "bmw" if photo["query"] in BMW else "photo"
+    return search(photo["query"])[0] if anime(photo) else "car" if photo["query"] in CARS else "bmw" if photo["query"] in BMW else "photo"
 
 
 def fits(photo):
@@ -251,17 +269,41 @@ def brightness(path):
         return 0.0
 
 
+def look(thumb):
+    """A 64-bit average hash, so the same picture uploaded twice is shown once; None when the thumbnail will not read."""
+    try:
+        grey = subprocess.run(["magick", thumb + "[0]", "-colorspace", "Gray", "-resize", "8x8!", "-depth", "8", "gray:-"], capture_output=True, check=True).stdout
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return None
+    if len(grey) != 64:
+        return None
+    mean = sum(grey) / 64
+    return sum(1 << n for n, v in enumerate(grey) if v > mean)
+
+
+def judge(thumbs, color):
+    """(kept, fingerprint) for each thumbnail: dark enough and, with a color, like it. Eight at a time, since each runs ImageMagick up to three times."""
+    def one(thumb):
+        if brightness(thumb) > BRIGHTEST or (color and not looks_like(thumb, color)):
+            return False, None
+        return True, look(thumb)
+
+    with concurrent.futures.ThreadPoolExecutor(8) as workers:
+        return list(workers.map(one, thumbs))
+
+
 def refill_anime(pool, query, color):
     """Top up the anime pool from Wallhaven's most favorited SFW anime wallpapers matching query, or any when query is "anime", in the color's swatch when given; returns the reason when it fails."""
     known = set(pool["seen"]) | {p["id"] for p in pool["photos"]} | downloaded()
     # Searches run from 2 to 200+ pages, so each remembers its last page and up to four random unseen ones are walked until one keeps something.
     pages = pool.setdefault("pages", {})
-    search = f"{query} {color['key']}" if color else query
+    _, _, categories, least = search(query)
+    walk = f"{query} {color['key']}" if color else query
     tried, kept = set(), 0
-    while not kept and len(tried) < min(4, pages.get(search, 1)):
-        page = random.choice([n for n in range(1, pages.get(search, 1) + 1) if n not in tried])
+    while not kept and len(tried) < min(4, pages.get(walk, 1)):
+        page = random.choice([n for n in range(1, pages.get(walk, 1) + 1) if n not in tried])
         tried.add(page)
-        params = {"q": "" if query == "anime" else query, "categories": "010", "purity": "100", "atleast": f"{WIDTH}x2880", "sorting": "favorites", "page": page}
+        params = {"q": "" if query == "anime" else query, "categories": categories, "purity": "100", "atleast": f"{least[0]}x{least[1]}", "sorting": "favorites", "page": page}
         if color:
             params["colors"] = color["swatch"]
         status, body = curl(f"{WALLHAVEN}/search?{urllib.parse.urlencode(params)}")
@@ -270,7 +312,7 @@ def refill_anime(pool, query, color):
         try:
             answer = json.loads(body)
             results = answer["data"]
-            pages[search] = max(1, int(answer["meta"]["last_page"]))
+            pages[walk] = max(1, int(answer["meta"]["last_page"]))
         except (ValueError, KeyError, TypeError):
             return "Wallhaven sent an answer this script cannot read"
         fresh = []
@@ -283,7 +325,7 @@ def refill_anime(pool, query, color):
                 }
             except (KeyError, TypeError, ValueError, AttributeError):
                 continue
-            if re.fullmatch(r"[a-z0-9]+", entry["wid"]) and w >= WIDTH and 1.4 <= w / h <= 2.2 and entry["id"] not in known and fits(entry):
+            if re.fullmatch(r"[a-z0-9]+", entry["wid"]) and w >= least[0] and 1.4 <= w / h <= 2.2 and entry["id"] not in known and fits(entry):
                 known.add(entry["id"])
                 fresh.append(entry)
         with tempfile.TemporaryDirectory() as tmp:
@@ -292,9 +334,10 @@ def refill_anime(pool, query, color):
                 fetch += ["-o", os.path.join(tmp, str(n)), entry["thumb"]]
             if fetch:
                 curl("--parallel", *fetch, seconds=15)
-            for n, entry in enumerate(fresh):
-                thumb = os.path.join(tmp, str(n))
-                if brightness(thumb) <= BRIGHTEST and (not color or looks_like(thumb, color)):
+            thumbs = [os.path.join(tmp, str(n)) for n in range(len(fresh))]
+            for entry, (ok, mark) in zip(fresh, judge(thumbs, color)):
+                if ok:
+                    entry["look"] = mark
                     pool["photos"].append(entry)
                     kept += 1
     random.shuffle(pool["photos"])
@@ -341,10 +384,12 @@ def refill(pool, key, queries, color):
             fetch += ["-o", os.path.join(tmp, str(n)), entry["raw"] + ("&w=200&fm=jpg" if color else "&w=200&palette=json")]
         if fetch:
             curl("--parallel", *fetch, seconds=15)
-        for n, entry in enumerate(fresh):
-            thumb = os.path.join(tmp, str(n))
+        thumbs = [os.path.join(tmp, str(n)) for n in range(len(fresh))]
+        verdicts = judge(thumbs, color) if color else [(True, None)] * len(fresh)
+        for entry, thumb, (ok, mark) in zip(fresh, thumbs, verdicts):
+            entry["look"] = mark
             if color:
-                bright = brightness(thumb) > BRIGHTEST or not looks_like(thumb, color)
+                bright = not ok
             else:
                 try:
                     with open(thumb) as f:
@@ -374,25 +419,50 @@ def suggest(color):
     def mine():
         return [p for p in pool["photos"] if p.get("tint") == (color and color["key"])]
 
-    for kind, queries in (("photo", QUERIES), ("car", CARS), ("bmw", BMW_M2 + (random.choice(BMW[2:]),))):
+    # Car searches almost never pass a color match, and Unsplash allows 50 searches an hour, so a matched batch spends them on photos only.
+    kinds = (("photo", QUERIES),) if color else (("photo", QUERIES), ("car", CARS), ("bmw", BMW_M2 + (random.choice(BMW[2:]),)))
+    for kind, queries in kinds:
         have = [p for p in mine() if group(p) == kind]
         if key and (len(have) < COUNTS[kind] or len({p["query"] for p in have}) < min(3, COUNTS[kind])):
             problems.append(refill(pool, key, queries, color))
-    for query in ANIME_QUERIES:
-        if not any(anime(p) and p["query"] == query for p in mine()):
-            problems.append(refill_anime(pool, query, color))
-    if sum(anime(p) for p in mine()) < COUNTS["anime"]:
-        problems.append(refill_anime(pool, "anime", color))
+    def short(kind):
+        return COUNTS[kind] - sum(group(p) == kind for p in mine())
+
+    for queries, _, _ in SEARCHES.values():
+        for query in queries:
+            if not any(p["query"] == query for p in mine()):
+                problems.append(refill_anime(pool, query, color))
+
+    def neediest():
+        kind = max(SEARCHES, key=short)
+        return random.choice(SEARCHES[kind][0]) if short(kind) > 0 else "anime" if len(mine()) < TOTAL else None
+
+    # Few pass a color match or a 4K search, so Wallhaven, which needs no key, runs again for the group shortest of its rows until every group and the batch are full, three rounds keep nothing, or 40 seconds pass.
+    deadline, idle = time.monotonic() + 40, 0
+    while neediest() and idle < 3 and time.monotonic() < deadline:
+        before = len(mine())
+        problem = refill_anime(pool, neediest(), color)
+        problems.append(problem)
+        if problem:
+            break
+        idle = idle + 1 if len(mine()) == before else 0
     problems = [p for p in problems if p]
-    # One per search first, so a single open shows different kinds of picture.
+    def new_look(photo, taken):
+        h = photo.get("look")
+        return h is None or all(p.get("look") is None or bin(h ^ p["look"]).count("1") > 6 for p in taken)
+
+    # One per search first, so a single open shows different kinds of picture; slots a kind cannot fill go to whatever else is there.
     picks = []
     for kind, count in COUNTS.items():
         chosen = []
         for distinct in (True, False):
             for photo in mine():
-                if group(photo) == kind and len(chosen) < count and photo not in chosen and not (distinct and photo["query"] in {p["query"] for p in chosen}):
+                if group(photo) == kind and len(chosen) < count and photo not in chosen and not (distinct and photo["query"] in {p["query"] for p in chosen}) and new_look(photo, picks + chosen):
                     chosen.append(photo)
         picks += chosen
+    for photo in mine():
+        if len(picks) < TOTAL and photo not in picks and new_look(photo, picks):
+            picks.append(photo)
     if not picks:
         return problems or [f"found no 5K wallpapers{' in these colors' if color else ''} this time"], []
 
@@ -426,7 +496,8 @@ def suggest(color):
         while name in taken:
             name, n = f"{base}-{n}", n + 1
         taken.add(name)
-        photo["name"], photo["size"] = name, f"{WIDTH}x{round(WIDTH * photo['height'] / photo['width'])}"
+        wide = min(WIDTH, photo["width"])
+        photo["name"], photo["size"] = name, f"{wide}x{round(wide * photo['height'] / photo['width'])}"
         photo["preview"] = os.path.join(SUGGESTIONS, name + ".jpg")
         if anime(photo):
             # Wallhaven thumbnails are 300px wide, so the preview comes from the full image, which the download then reuses.
