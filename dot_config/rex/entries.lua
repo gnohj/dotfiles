@@ -118,14 +118,14 @@ function M.setup()
     end,
   }
 
-  -- sesh's picker, 30% x 70% centred; the session it opens from is recorded first so ctrl+enter returns to it.
+  -- sesh's picker, 22% x 50% centred; the session it opens from is recorded first so ctrl+enter returns to it.
   rex.action{
     name = "sesh_picker",
     title = "Sesh Picker",
     category = "Sessions",
     run = function(ctx)
       sessions.leave_session(ctx)
-      c.popup(ctx, 0.35, 0.15, { "/bin/sh", "-c", 'PATH="$HOME/.local/bin/mux/rex/sesh-shim:$PATH" "$HOME/.local/share/mise/installs/github-joshmedeski-sesh/latest/sesh" picker; exec "${REX_BIN_DIR:+$REX_BIN_DIR/}rex" do -s "${REX_SESSION:-$REX_BLOCK}" -b "$REX_BLOCK" close_pane' }, { label = "sesh" })
+      c.popup(ctx, 0.39, 0.25, { "/bin/sh", "-c", 'PATH="$HOME/.local/bin/mux/rex/sesh-shim:$PATH" "$HOME/.local/share/mise/installs/github-joshmedeski-sesh/latest/sesh" picker; exec "${REX_BIN_DIR:+$REX_BIN_DIR/}rex" do -s "${REX_SESSION:-$REX_BLOCK}" -b "$REX_BLOCK" close_pane' }, { label = "sesh" })
     end,
   }
 
