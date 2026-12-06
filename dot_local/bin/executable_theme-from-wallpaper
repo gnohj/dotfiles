@@ -4,7 +4,8 @@
   theme-from-wallpaper <image>   write <name>-colors.sh into ~/Pictures/wallpapers/schemes, link it into ~/.config/colorscheme/list, print its file name
   theme-from-wallpaper --unused  list wallpapers in ~/Pictures/wallpapers that no scheme uses yet
   theme-from-wallpaper --regenerate  rewrite every generated scheme from its wallpaper, after a change to this generator
-  theme-from-wallpaper --online  suggest thirteen 5K wallpapers, five photos, a car and a BMW from Unsplash then six anime ones from Wallhaven, one each from Gundam, night, city and open searches, as "label<TAB>preview image" rows, starred favorites first; passing a preview image as <image> downloads the full one into ~/Pictures/wallpapers first
+  theme-from-wallpaper --online [--match]  suggest thirteen 5K wallpapers, five photos, a car and a BMW from Unsplash then six anime ones from Wallhaven, one each from Gundam, night, city and open searches, as "label<TAB>preview image" rows, starred favorites first; passing a preview image as <image> downloads the full one into ~/Pictures/wallpapers first; --match keeps to colors like the active theme's wallpaper
+  theme-from-wallpaper --tint    print the colors --match searches for, as a swatch and a name
   theme-from-wallpaper --favorite <preview>  star or unstar a suggestion; a starred one comes back at the top of the next --online, an unstarred one is dropped then
   theme-from-wallpaper --rows    print the rows of the last --online again, with stars as they are now
   theme-from-wallpaper --favorites  print kept favorites as "preview image<TAB>label" rows, first dropping unstarred ones unless --keep follows
@@ -15,6 +16,7 @@
 
 The background comes from the image's dark tones. Red, orange, yellow and green stay classic hues so status keeps its meaning; blue is the image's main hue, body text is a soft tint of it in a slot of its own, and cyan and magenta start at their classic hues and move until they sit 30 degrees clear of every other role. Every text color is pushed until it clears 4.5:1 on the background.
 """
+import collections
 import json
 import math
 import os
@@ -29,6 +31,7 @@ import urllib.parse
 
 HOME = os.path.expanduser("~")
 LIST = os.path.join(HOME, ".config/colorscheme/list")
+ACTIVE = os.path.join(HOME, ".config/colorscheme/active/active-colorscheme.sh")
 WALLPAPERS = (os.path.join(HOME, "Pictures/wallpapers"),)
 SCHEMES = os.path.join(WALLPAPERS[0], "schemes")
 IMAGES = (".jpg", ".jpeg", ".png", ".webp", ".avif")
@@ -69,6 +72,12 @@ FILLER = {
     "a", "an", "and", "are", "as", "at", "between", "by", "during", "for", "from", "has", "in", "into", "is", "it", "its", "lot", "lots", "near", "of", "on", "out", "over",
     "says", "some", "that", "the", "there", "this", "through", "to", "under", "up", "very", "while", "with",
 }
+# Wallhaven's colors filter takes one of these swatches; Unsplash's color filter takes one of these names, placed at their OKLCH hue.
+SWATCHES = (
+    "660000", "990000", "cc0000", "cc3333", "ea4c88", "993399", "663399", "333399", "0066cc", "0099cc", "66cccc", "77cc33", "669900", "336600", "666600",
+    "999900", "cccc33", "ffff00", "ffcc33", "ff9900", "ff6600", "cc6633", "996633", "663300", "000000", "999999", "cccccc", "ffffff", "424153",
+)
+HUES = {"red": 29, "orange": 60, "yellow": 105, "green": 142, "teal": 190, "blue": 255, "purple": 300, "magenta": 335}
 WIDTH = 5120
 # Mean brightness, 0 to 1; the wallpapers already in use run from 0.12 to 0.43.
 BRIGHTEST = 0.40
@@ -114,6 +123,55 @@ def lch(L, C, h):
 def contrast(a, b):
     lum = [0.2126 * lin(int(x[1:3], 16) / 255) + 0.7152 * lin(int(x[3:5], 16) / 255) + 0.0722 * lin(int(x[5:7], 16) / 255) for x in (a, b)]
     return (max(lum) + 0.05) / (min(lum) + 0.05)
+
+
+def pixels(image):
+    raw = subprocess.run(["magick", image + "[0]", "-resize", "96x54!", "-depth", "8", "rgb:-"], capture_output=True, check=True).stdout
+    return [to_lab(raw[i], raw[i + 1], raw[i + 2]) for i in range(0, len(raw), 3)]
+
+
+def main_hue(px):
+    """The image's main hue and chroma: the mean of its most saturated third; no hue when that is grey."""
+    vivid = sorted(px, key=lambda p: -math.hypot(p[1], p[2]))[: len(px) * 30 // 100]
+    va, vb = sum(p[1] for p in vivid) / len(vivid), sum(p[2] for p in vivid) / len(vivid)
+    vc = sum(math.hypot(p[1], p[2]) for p in vivid) / len(vivid)
+    return (math.degrees(math.atan2(vb, va)) % 360 if math.hypot(va, vb) > 0.02 else None), vc
+
+
+def tint():
+    """What the active theme's wallpaper looks like: the Wallhaven swatch most of it is closest to, past pure black and white, the Unsplash color nearest its main hue, and that hue and chroma; the key names its pool rows, to 15 degrees."""
+    try:
+        with open(ACTIVE, errors="replace") as f:
+            image = re.search(r'^wallpaper="?([^"\n]+)"?', f.read(), re.M).group(1).replace("$HOME", HOME)
+        px = pixels(image)
+    except (OSError, AttributeError, subprocess.CalledProcessError, FileNotFoundError):
+        return None
+    swatches = {s: to_lab(int(s[:2], 16), int(s[2:4], 16), int(s[4:], 16)) for s in SWATCHES}
+    counts = collections.Counter(min(swatches, key=lambda s: sum((a - b) ** 2 for a, b in zip(p, swatches[s]))) for p in px)
+    swatch = next((s for s, _ in counts.most_common() if s not in ("000000", "ffffff")), "424153")
+    h, c = main_hue(px)
+    name = "black" if h is None else min(HUES, key=lambda n: abs((HUES[n] - h + 180) % 360 - 180))
+    key = f"{swatch}/{name}/{'grey' if h is None else round(h / 15) * 15 % 360}"
+    return {"key": key, "swatch": swatch, "name": name, "hue": h, "chroma": c}
+
+
+def looks_like(thumb, color):
+    """Whether a picture's main hue sits within 35 degrees of the color's and it is not much more saturated; a grey target takes only grey pictures."""
+    try:
+        h, c = main_hue(pixels(thumb))
+    except (subprocess.CalledProcessError, FileNotFoundError, ZeroDivisionError):
+        return False
+    if c > color["chroma"] + 0.12:
+        return False
+    if color["hue"] is None:
+        return h is None or c <= 0.05
+    return h is not None and abs((h - color["hue"] + 180) % 360 - 180) <= 35
+
+
+def save(path, data):
+    with open(path + ".part", "w") as f:
+        json.dump(data, f)
+    os.replace(path + ".part", path)
 
 
 def scheme_wallpapers():
@@ -193,56 +251,64 @@ def brightness(path):
         return 0.0
 
 
-def refill_anime(pool, query):
-    """Top up the anime pool from Wallhaven's most favorited SFW anime wallpapers matching query, or any when query is "anime"; returns the reason when it fails."""
+def refill_anime(pool, query, color):
+    """Top up the anime pool from Wallhaven's most favorited SFW anime wallpapers matching query, or any when query is "anime", in the color's swatch when given; returns the reason when it fails."""
     known = set(pool["seen"]) | {p["id"] for p in pool["photos"]} | downloaded()
-    # Searches run from 2 to 200+ pages, so each remembers its last page and up to four random unseen ones are walked until one has something new.
+    # Searches run from 2 to 200+ pages, so each remembers its last page and up to four random unseen ones are walked until one keeps something.
     pages = pool.setdefault("pages", {})
-    tried, fresh = set(), []
-    while not fresh and len(tried) < min(4, pages.get(query, 1)):
-        page = random.choice([n for n in range(1, pages.get(query, 1) + 1) if n not in tried])
+    search = f"{query} {color['key']}" if color else query
+    tried, kept = set(), 0
+    while not kept and len(tried) < min(4, pages.get(search, 1)):
+        page = random.choice([n for n in range(1, pages.get(search, 1) + 1) if n not in tried])
         tried.add(page)
         params = {"q": "" if query == "anime" else query, "categories": "010", "purity": "100", "atleast": f"{WIDTH}x2880", "sorting": "favorites", "page": page}
+        if color:
+            params["colors"] = color["swatch"]
         status, body = curl(f"{WALLHAVEN}/search?{urllib.parse.urlencode(params)}")
         if status != 200:
             return {0: "could not reach Wallhaven", 429: "Wallhaven rate limit reached, try again in a minute"}.get(status, f"Wallhaven answered HTTP {status}")
         try:
             answer = json.loads(body)
             results = answer["data"]
-            pages[query] = max(1, int(answer["meta"]["last_page"]))
+            pages[search] = max(1, int(answer["meta"]["last_page"]))
         except (ValueError, KeyError, TypeError):
             return "Wallhaven sent an answer this script cannot read"
+        fresh = []
         for wall in results:
             try:
                 w, h = (int(n) for n in wall["resolution"].split("x"))
                 entry = {
                     "id": "wallhaven-" + wall["id"], "wid": wall["id"], "width": w, "height": h, "raw": wall["path"], "thumb": wall["thumbs"]["small"],
-                    "alt": "", "query": query, "by": "", "source": "wallhaven",
+                    "alt": "", "query": query, "by": "", "source": "wallhaven", "tint": color and color["key"],
                 }
             except (KeyError, TypeError, ValueError, AttributeError):
                 continue
             if re.fullmatch(r"[a-z0-9]+", entry["wid"]) and w >= WIDTH and 1.4 <= w / h <= 2.2 and entry["id"] not in known and fits(entry):
                 known.add(entry["id"])
                 fresh.append(entry)
-    with tempfile.TemporaryDirectory() as tmp:
-        fetch = []
-        for n, entry in enumerate(fresh):
-            fetch += ["-o", os.path.join(tmp, str(n)), entry["thumb"]]
-        if fetch:
-            curl("--parallel", *fetch, seconds=15)
-        for n, entry in enumerate(fresh):
-            if brightness(os.path.join(tmp, str(n))) <= BRIGHTEST:
-                pool["photos"].append(entry)
+        with tempfile.TemporaryDirectory() as tmp:
+            fetch = []
+            for n, entry in enumerate(fresh):
+                fetch += ["-o", os.path.join(tmp, str(n)), entry["thumb"]]
+            if fetch:
+                curl("--parallel", *fetch, seconds=15)
+            for n, entry in enumerate(fresh):
+                thumb = os.path.join(tmp, str(n))
+                if brightness(thumb) <= BRIGHTEST and (not color or looks_like(thumb, color)):
+                    pool["photos"].append(entry)
+                    kept += 1
     random.shuffle(pool["photos"])
     return ""
 
 
-def refill(pool, key, queries):
-    """Top up the pool from three of these searches; returns the reason when one fails."""
+def refill(pool, key, queries, color):
+    """Top up the pool from three of these searches, in the color's name when given; returns the reason when one fails."""
     known = set(pool["seen"]) | {p["id"] for p in pool["photos"]} | downloaded()
     problem, fresh = "", []
     for query in random.sample(queries, 3):
         params = {"query": query, "orientation": "landscape", "content_filter": "high", "per_page": 30, "page": random.randint(1, 4)}
+        if color:
+            params["color"] = color["name"]
         status, body = curl(f"{UNSPLASH}/search/photos?{urllib.parse.urlencode(params)}", key=key)
         if status != 200:
             problem = {0: "could not reach Unsplash", 401: "Unsplash rejected UNSPLASH_ACCESS_KEY", 403: "Unsplash hourly limit reached, try again later"}.get(status, f"Unsplash answered HTTP {status}")
@@ -257,7 +323,7 @@ def refill(pool, key, queries):
                 w, h = int(photo["width"]), int(photo["height"])
                 entry = {
                     "id": photo["id"], "width": w, "height": h, "raw": photo["urls"]["raw"], "ping": photo["links"]["download_location"],
-                    "alt": photo.get("alt_description") or photo.get("description") or "", "query": query,
+                    "alt": photo.get("alt_description") or photo.get("description") or "", "query": query, "tint": color and color["key"],
                     # Shown in the picker, so nothing that could drive the terminal.
                     "by": re.sub(r"[^ -~\u00a1-\uffff]", "", photo["user"]["name"]),
                 }
@@ -268,26 +334,31 @@ def refill(pool, key, queries):
             if w >= WIDTH and 1.4 <= w / h <= 2.2 and not photo.get("premium") and entry["id"] not in known and fits(entry):
                 known.add(entry["id"])
                 fresh.append(entry)
-    # palette=json is an imgix extra Unsplash does not promise, so a photo with no answer stays in.
+    # palette=json is an imgix extra Unsplash does not promise, so a photo with no answer stays in; a color match needs the picture itself.
     with tempfile.TemporaryDirectory() as tmp:
         fetch = []
         for n, entry in enumerate(fresh):
-            fetch += ["-o", os.path.join(tmp, str(n)), entry["raw"] + "&w=200&palette=json"]
+            fetch += ["-o", os.path.join(tmp, str(n)), entry["raw"] + ("&w=200&fm=jpg" if color else "&w=200&palette=json")]
         if fetch:
             curl("--parallel", *fetch, seconds=15)
         for n, entry in enumerate(fresh):
-            try:
-                with open(os.path.join(tmp, str(n))) as f:
-                    bright = float(json.load(f)["average_luminance"]) > BRIGHTEST
-            except (OSError, ValueError, KeyError, TypeError):
-                bright = False
+            thumb = os.path.join(tmp, str(n))
+            if color:
+                bright = brightness(thumb) > BRIGHTEST or not looks_like(thumb, color)
+            else:
+                try:
+                    with open(thumb) as f:
+                        bright = float(json.load(f)["average_luminance"]) > BRIGHTEST
+                except (OSError, ValueError, KeyError, TypeError):
+                    bright = False
             if not bright:
                 pool["photos"].append(entry)
     random.shuffle(pool["photos"])
     return problem
 
 
-def suggest():
+def suggest(color):
+    """Pick from pool photos fetched for this color, or for none, so a matched batch and an open one never mix."""
     key = access_key()
     problems = [] if key else ["set UNSPLASH_ACCESS_KEY for Unsplash suggestions"]
     os.makedirs(SUGGESTIONS, exist_ok=True)
@@ -300,27 +371,30 @@ def suggest():
         pool = {"photos": [p for p in pool["photos"] if fits(p) and p["id"] not in taken_ids], "seen": list(pool["seen"]), "pages": dict(pool.get("pages", {}))}
     except (OSError, ValueError, KeyError, TypeError):
         pool = {"photos": [], "seen": []}
+    def mine():
+        return [p for p in pool["photos"] if p.get("tint") == (color and color["key"])]
+
     for kind, queries in (("photo", QUERIES), ("car", CARS), ("bmw", BMW_M2 + (random.choice(BMW[2:]),))):
-        have = [p for p in pool["photos"] if group(p) == kind]
+        have = [p for p in mine() if group(p) == kind]
         if key and (len(have) < COUNTS[kind] or len({p["query"] for p in have}) < min(3, COUNTS[kind])):
-            problems.append(refill(pool, key, queries))
+            problems.append(refill(pool, key, queries, color))
     for query in ANIME_QUERIES:
-        if not any(anime(p) and p["query"] == query for p in pool["photos"]):
-            problems.append(refill_anime(pool, query))
-    if sum(anime(p) for p in pool["photos"]) < COUNTS["anime"]:
-        problems.append(refill_anime(pool, "anime"))
-    problems =[p for p in problems if p]
+        if not any(anime(p) and p["query"] == query for p in mine()):
+            problems.append(refill_anime(pool, query, color))
+    if sum(anime(p) for p in mine()) < COUNTS["anime"]:
+        problems.append(refill_anime(pool, "anime", color))
+    problems = [p for p in problems if p]
     # One per search first, so a single open shows different kinds of picture.
     picks = []
     for kind, count in COUNTS.items():
         chosen = []
         for distinct in (True, False):
-            for photo in pool["photos"]:
+            for photo in mine():
                 if group(photo) == kind and len(chosen) < count and photo not in chosen and not (distinct and photo["query"] in {p["query"] for p in chosen}):
                     chosen.append(photo)
         picks += chosen
     if not picks:
-        return problems or ["found no 5K wallpapers this time"], []
+        return problems or [f"found no 5K wallpapers{' in these colors' if color else ''} this time"], []
 
     with tempfile.TemporaryDirectory() as tmp:
         walls = [p for p in picks if anime(p)]
@@ -380,8 +454,7 @@ def suggest():
         pool["photos"].remove(photo)
         pool["seen"] = (pool["seen"] + [photo["id"]])[-2000:]
         shown.append(photo["preview"])
-    with open(POOL, "w") as f:
-        json.dump(pool, f)
+    save(POOL, pool)
     return problems, shown
 
 
@@ -434,9 +507,7 @@ def favorite(preview):
         photo["starred"] = True
     if photo["starred"]:
         photo["starred_at"] = time.time()
-    with open(path + ".part", "w") as f:
-        json.dump(photo, f)
-    os.replace(path + ".part", path)
+    save(path, photo)
 
 
 def label(photo, stars):
@@ -489,8 +560,7 @@ def delete_theme(name):
         sys.exit(f"{name} is not in {LIST}.")
     if not m:
         sys.exit(f"{name} was not made by theme-from-wallpaper, so it stays.")
-    active = os.path.join(HOME, ".config/colorscheme/active/active-colorscheme.sh")
-    if os.path.basename(os.path.realpath(active)) == os.path.basename(link):
+    if os.path.basename(os.path.realpath(ACTIVE)) == os.path.basename(link):
         sys.exit(f"{name} is the active theme; switch to another first.")
     stored = os.path.realpath(link)
     image = m.group(1).replace("$HOME", HOME)
@@ -518,13 +588,15 @@ def rows():
         print(f"{label(photo, stars)}\t{preview}")
 
 
-def online():
+def online(match):
     prune_favorites()
-    problems, shown = suggest()
+    color = tint() if match else None
+    problems, shown = suggest(color)
+    if match and not color:
+        problems.insert(0, "could not read the active theme's wallpaper, so these colors are not matched")
     kept = [os.path.splitext(path)[0] + ".jpg" for path, _ in favorites()]
     os.makedirs(CACHE, exist_ok=True)
-    with open(ROWS, "w") as f:
-        json.dump([p for p in kept if os.path.isfile(p)] + shown, f)
+    save(ROWS, [p for p in kept if os.path.isfile(p)] + shown)
     rows()
     if problems:
         sys.exit("; ".join(dict.fromkeys(problems)))
@@ -567,16 +639,13 @@ def download(preview):
 
 
 def palette(image):
-    raw = subprocess.run(["magick", image + "[0]", "-resize", "96x54!", "-depth", "8", "rgb:-"], capture_output=True, check=True).stdout
-    px = sorted(to_lab(raw[i], raw[i + 1], raw[i + 2]) for i in range(0, len(raw), 3))
+    px = sorted(pixels(image))
     dark = px[: len(px) * 35 // 100]
     ba, bb = sum(p[1] for p in dark) / len(dark), sum(p[2] for p in dark) / len(dark)
     bh, bc = math.degrees(math.atan2(bb, ba)) % 360, min(math.hypot(ba, bb), 0.035)
-    vivid = sorted(px, key=lambda p: -math.hypot(p[1], p[2]))[: len(px) * 30 // 100]
-    # The image's main color: the mean of its most saturated third. A grey image falls back to the background hue's opposite.
-    va, vb = sum(p[1] for p in vivid) / len(vivid), sum(p[2] for p in vivid) / len(vivid)
-    vc = sum(math.hypot(p[1], p[2]) for p in vivid) / len(vivid)
-    ah = math.degrees(math.atan2(vb, va)) % 360 if math.hypot(va, vb) > 0.02 else (bh + 180) % 360
+    # A grey image falls back to the background hue's opposite.
+    ah, vc = main_hue(px)
+    ah = (bh + 180) % 360 if ah is None else ah
     c = min(max(vc * 1.1, 0.07), 0.14)
 
     bg = lch(0.17, bc, bh)
@@ -662,8 +731,14 @@ def main():
                     seen.add(name)
                     print(os.path.join(folder, name))
         return
-    if sys.argv[1:] == ["--online"]:
-        online()
+    if sys.argv[1:] in (["--online"], ["--online", "--match"]):
+        online(sys.argv[2:] == ["--match"])
+        return
+    if sys.argv[1:] == ["--tint"]:
+        color = tint()
+        if color:
+            r, g, b = (int(color["swatch"][i : i + 2], 16) for i in (0, 2, 4))
+            print(f"\033[38;2;{r};{g};{b}m\u2588\u2588\033[m mostly, {color['name']} accents")
         return
     if sys.argv[1:] == ["--rows"]:
         rows()

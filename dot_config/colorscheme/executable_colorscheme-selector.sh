@@ -82,6 +82,18 @@ top_rows() {
   printf '%s' "$new$first$rest"
 }
 
+fetch() {
+  local args=(--online)
+  [ -e "$state/match" ] && args+=(--match) && "$gen" --tint >"$state/tint"
+  "$gen" "${args[@]}" >/dev/null 2>"$state/online-error"
+}
+
+wall_header() {
+  printf 'New theme from a wallpaper\nspace stars one to keep, r fetches a new batch\nc matches the active theme'"'"'s colors: '
+  if [ -e "$state/match" ]; then printf 'on  %s\n' "$(cat "$state/tint" 2>/dev/null)"; else printf 'off\n'; fi
+  head -n 1 "$state/online-error" 2>/dev/null
+}
+
 preview() {
   case "$1" in /*)
     image_preview "$1"
@@ -183,6 +195,18 @@ case "${1:-}" in
   "$gen" --unused | while IFS= read -r path; do printf '%s\t%s\n' "${path##*/}" "$path"; done
   exit 0
   ;;
+--refresh)
+  fetch
+  exec "$0" --wallpapers
+  ;;
+--match-toggle)
+  if [ -e "$state/match" ]; then rm -f "$state/match"; else : >"$state/match"; fi
+  exit 0
+  ;;
+--wall-header)
+  wall_header
+  exit 0
+  ;;
 --delete-theme)
   [ -e "$list/$2" ] || exit 0
   if [ "$2" = "$(cat "$state/origin" 2>/dev/null)" ]; then
@@ -257,13 +281,12 @@ if [ "$rc" = 0 ] && [ "$sel" = "$new_row" ]; then
   trap - EXIT
   unset THEME_NEW
   printf 'Finding wallpapers online...\n' >/dev/tty 2>/dev/null
-  online=$("$gen" --online 2>"$state/online-error")
-  note=$(head -n 1 "$state/online-error")
-  [ -z "$online" ] || note="${note:-download rows are saved when picked, space stars one to keep it for next time}"
-  # Space stars in place: the reload redraws the stars and --id-nth keeps the cursor on the same row.
+  fetch
+  # Space stars in place: the reload redraws the stars and --id-nth keeps the cursor on the same row. r and c keep the old list up until the new batch is in, and load redraws the header from it.
+  finding="change-header(Finding new wallpapers...)+reload-sync('$0' --refresh)"
   img=$("$0" --wallpapers |
-    FZF_VIM_HEADER="New theme from a wallpaper${note:+$'\n'$note}" FZF_VIM_NORMAL_BINDS="space:execute-silent('$gen' --favorite {2})+reload-sync('$0' --wallpapers)" \
-      "$HOME/.local/bin/fzf-vim.sh" --prompt="Wallpaper > " --bind "start:reload-sync('$0' --wallpapers)" --track --id-nth 2 \
+    FZF_VIM_HEADER=$(wall_header) FZF_VIM_NORMAL_BINDS="space:execute-silent('$gen' --favorite {2})+reload-sync('$0' --wallpapers)"$'\n'"r:$finding"$'\n'"c:execute-silent('$0' --match-toggle)+$finding" \
+      "$HOME/.local/bin/fzf-vim.sh" --prompt="Wallpaper > " --bind "start:reload-sync('$0' --wallpapers)" --bind "load:transform-header('$0' --wall-header)" --track --id-nth 2 \
       --color "$fzf_colors" --ansi --wrap --delimiter '\t' --with-nth 1 --preview "$0 --image {2}" --preview-window 'right:55%:border-left')
   rc=$?
   leave_screen
