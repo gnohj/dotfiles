@@ -151,20 +151,28 @@ in
 
     # Rex UI prefs live here, not init.lua; app-owned state and darkThemeID (a per-import theme UUID) are left out on purpose
     CustomUserPreferences."com.superlogical.rex" = {
-      # Classic keeps the theme background; Glass swaps it for a gray system material since 1.0.0-preview.1
-      "Workspace.interfaceStyle" = "useTheme";
-      "Workspace.usesPaneGlass" = false;
+      # blendTheme is Glass with Tint with theme on; plain glass swaps the theme background for a gray system material
+      "Workspace.interfaceStyle" = "blendTheme";
+      "Workspace.usesPaneGlass" = true;
       "Workspace.experiments.isAdvancedAppearanceEnabled" = true;
       "Workspace.usesAdvancedCustomization" = true;
-      "Workspace.windowTransparencyPercent" = 35;
-      "Workspace.windowBlurPercent" = 0;
+      "Workspace.windowTransparencyPercent" = 39;
+      "Workspace.windowBlurPercent" = 20;
       "Workspace.windowSaturationPercent" = 100;
-      "Workspace.windowBrightnessPercent" = 0;
-      "Workspace.usesInactiveWindowStyles" = true;
+      "Workspace.windowBrightnessPercent" = 11;
+      "Workspace.usesInactiveWindowStyles" = false;
+      "Workspace.showsSpecularHighlights" = true;
       "Workspace.experiments.reflectsHighlightedEdges" = true;
+      "Workspace.prefersSampledPaneRim" = true;
       "Workspace.terminalUsesDisplayP3" = true;
-      "Workspace.inactivePaneSurfaceOpacity" = 0.85;
+      "Workspace.inactivePaneSurfaceOpacity" = 0.8;
+      "Workspace.inactivePaneContentOpacity" = 1.0;
+      "Workspace.inactivePaneFadeMode" = "both";
       "Workspace.activePaneBorderOpacity" = 1.0;
+      "Workspace.activePaneBorderTransition" = "fade";
+      "Workspace.animationStyle" = "snappy";
+      "Workspace.cursorShadersEnabled" = true;
+      "Workspace.cursorShader" = "comet";
       "Workspace.appearance" = "system";
       "Workspace.lightThemeID" = "merino-light";
       "Workspace.appIcon" = "default";
@@ -174,6 +182,7 @@ in
       "Workspace.tintsPanesWithProgramBackground" = false;
       "Workspace.paneDensity" = "comfortable";
       "Workspace.showsPaneHeaders" = true;
+      "Workspace.paneHeaderVisibility" = "always";
       "Workspace.showsKeySequenceHints" = true;
       "Workspace.balancesSplitsOnCreation" = true;
       "Workspace.notificationPosition" = "top-right";
@@ -183,6 +192,9 @@ in
       "Workspace.toolbarBehavior" = "onHover";
       "Workspace.sidebarShowsActivity" = false;
       "Workspace.sidebarWidth" = 321.0;
+      "Workspace.sidebarTextPointSize" = 13.0;
+      "Workspace.sidebarSwipe" = "swipe";
+      "Workspace.floatingTaskbarCorner" = "bottom-right";
       "Workspace.tabStyle" = "vertical";
       "Workspace.shellIconTheme" = "themedAlt";
       "Workspace.tabIconColorMode" = "activePanes";
