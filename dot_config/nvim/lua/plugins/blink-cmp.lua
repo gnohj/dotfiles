@@ -145,6 +145,14 @@ return {
             score_offset = -100, -- the higher the number, the higher the priority
             async = true,
           },
+          cmdline = {
+            min_keyword_length = function(ctx)
+              if ctx.mode == "cmdline" and not ctx.line:find(" ") then
+                return 2
+              end
+              return 0
+            end,
+          },
         },
       })
 
