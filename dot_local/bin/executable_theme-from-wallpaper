@@ -14,7 +14,7 @@
 
 --online needs UNSPLASH_ACCESS_KEY, from the environment or ~/.zsh_gnohj_env.secrets, for the photos; Wallhaven needs no key.
 
-The background comes from the image's dark tones. Red, orange, yellow and green stay classic hues so status keeps its meaning; blue is the image's main hue, body text is a soft tint of it in a slot of its own, and cyan and magenta start at their classic hues and move until they sit 30 degrees clear of every other role. Every text color is pushed until it clears 4.5:1 on the background.
+The background comes from the image's dark tones. Red, orange, yellow and green stay classic hues so status keeps its meaning; blue is the image's main hue, or its background hue when the main hue sits among orange and yellow, body text is a soft tint of it in a slot of its own, and cyan and magenta start at their classic hues and move until they sit 30 degrees clear of every other role. Every text color is pushed until it clears 4.5:1 on the background.
 """
 import collections
 import concurrent.futures
@@ -717,7 +717,7 @@ def palette(image):
     # A grey image falls back to the background hue's opposite.
     ah, vc = main_hue(px)
     ah = (bh + 180) % 360 if ah is None else ah
-    c = min(max(vc * 1.1, 0.07), 0.14)
+    c = min(max(vc * 1.1, 0.08), 0.14)
 
     bg = lch(0.17, bc, bh)
 
@@ -730,10 +730,6 @@ def palette(image):
         return (h + ((ah - h + 180) % 360 - 180) * 0.2) % 360
 
     R, O, Y, G = (hue(h) for h in (25, 55, 100, 145))
-    # The primary follows the image, but keeps 40 degrees clear of red so plain text never reads as an error.
-    away = (ah - R + 180) % 360 - 180
-    B = ah if abs(away) >= 40 else R + (40 if away >= 0 else -40)
-
     def accent(anchor, taken):
         for step in range(0, 181, 5):
             for h in (anchor - step, anchor + step):
@@ -741,21 +737,34 @@ def palette(image):
                     return h % 360
         return anchor
 
+    def clear(h, taken, gap):
+        return all(abs((h - t + 180) % 360 - 180) >= gap for t in taken)
+
+    # The primary follows the image, keeping 40 degrees clear of red so plain text never reads as an error.
+    away = (ah - R + 180) % 360 - 180
+    B = ah if abs(away) >= 40 else R + (40 if away >= 0 else -40)
+    # An image hue among the warm status hues would read as orange or yellow, so the primary takes the image's background hue, or its opposite when that is grey.
+    borrowed = not clear(B, (O, Y), 30)
+    if borrowed:
+        B = bh if bc >= 0.01 and clear(bh, (R, O, Y, G), 30) else accent((ah + 180) % 360, (R, O, Y, G))
+    # A borrowed primary is a hue the image only hints at, so it stays a muted slate a step above 09 and body text goes nearly neutral to keep clear of it.
+    pl, pc, tc = (0.72, 0.04, 0.01) if borrowed else (0.76, c, 0.03)
+
     CY = accent(hue(200), (R, O, Y, G, B))
     M = accent(hue(300), (R, O, Y, G, B, CY))
     # 03 is the accent that borders, the bar and the prompt wear, so it stays on the image's hue; body text is its own slot with only a hint of it.
     p = {
-        "text": text(0.81, 0.03, B),
-        "01": text(0.70, c, M), "02": text(0.82, c, G), "03": text(0.87, c * 0.55, B), "04": text(0.76, c, B), "05": text(0.85, c, Y),
+        "text": text(0.81, tc, B),
+        "01": text(0.70, c, M), "02": text(0.82, c, G), "03": text(0.87, c * 0.55, ah), "04": text(pl, pc, B), "05": text(0.85, c, Y),
         "06": text(0.80, c, O), "07": lch(0.215, bc, bh), "08": lch(0.52, 0.03, bh), "09": text(0.64, 0.035, bh), "10": bg,
         "11": text(0.78, c, R), "12": text(0.88, c, Y), "13": lch(0.46, 0.03, bh), "14": text(0.88, 0.02, bh, 7), "15": text(0.80, c, O),
         "16": lch(0.34, 0.06, ah), "17": lch(0.30, 0.03, bh),
-        "18": lch(0.55, c, B), "19": lch(0.55, c, G), "20": lch(0.55, c, CY), "21": lch(0.55, c, M), "22": lch(0.55, c, Y), "23": lch(0.42, 0.04, bh),
+        "18": lch(0.55, pc, B), "19": lch(0.55, c, G), "20": lch(0.55, c, CY), "21": lch(0.55, c, M), "22": lch(0.55, c, Y), "23": lch(0.42, 0.04, bh),
         "24": text(0.86, c, ah), "26": bg,
         "27": lch(0.93, 0.02, bh), "28": lch(0.20, bc, bh), "29": text(0.82, c, G), "30": lch(0.27, 0.05, G), "31": text(0.78, c, R), "32": lch(0.26, 0.05, R),
         "33": text(0.80, c, O), "34": lch(0.20, bc, bh), "35": text(0.82, c, CY), "36": text(0.86, c, G), "37": text(0.90, c, Y), "38": text(0.78, c, M),
-        "39": lch(0.60, c, (B + 20) % 360), "40": text(0.82, c, G), "41": text(0.85, c, Y), "42": text(0.80, c, B + 18), "43": text(0.75, c, CY),
-        "44": text(0.85, c * 0.7, B + 18), "45": text(0.90, c * 0.6, CY), "46": text(0.62, 0.05, B), "47": text(0.70, 0.06, G), "48": text(0.75, 0.08, G),
+        "39": lch(0.60, pc, (B + 20) % 360), "40": text(0.82, c, G), "41": text(0.85, c, Y), "42": text(0.80, pc, B + 18), "43": text(0.75, c, CY),
+        "44": text(0.85, pc * 0.7, B + 18), "45": text(0.90, c * 0.6, CY), "46": text(0.62, 0.05, B), "47": text(0.70, 0.06, G), "48": text(0.75, 0.08, G),
         "49": text(0.80, 0.06, CY), "50": text(0.72, c, M), "51": text(0.74, c, O), "52": text(0.72, c, (R - 25) % 360), "53": lch(0.33, 0.04, bh),
         "54": lch(0.50, 0.04, bh), "55": text(0.68, c, (M - 25) % 360), "56": lch(0.24, 0.02, bh), "57": lch(0.60, 0.06, B), "58": lch(0.92, 0.03, CY),
         "59": lch(0.56, 0.07, CY), "60": lch(0.56, 0.07, G), "61": lch(0.56, 0.07, B), "62": lch(0.56, 0.07, M), "63": lch(0.56, 0.07, Y),
