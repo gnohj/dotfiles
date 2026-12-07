@@ -175,7 +175,7 @@ local function toggleVolumeDetails(env)
 				for device in string.gmatch(available, "[^\r\n]+") do
 					local color = settings.colors.grey
 					if current == device then
-						color = settings.colors.magenta
+						color = settings.colors.accent
 					end
 					sbar.add("item", constants.items.VOLUME .. ".device." .. counter, {
 						position = "popup." .. volumeBracket.name,
@@ -188,7 +188,7 @@ local function toggleVolumeDetails(env)
 							.. ".device\\.*/ label.color="
 							.. settings.colors.grey
 							.. " --set $NAME label.color="
-							.. settings.colors.magenta,
+							.. settings.colors.accent,
 					})
 					counter = counter + 1
 				end

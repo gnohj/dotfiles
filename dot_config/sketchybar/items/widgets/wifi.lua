@@ -17,7 +17,7 @@ local wifi = sbar.add("item", constants.items.WIFI, {
 	label = { drawing = false },
 	icon = {
 		string = settings.icons.text.wifi.disconnected,
-		color = settings.colors.magenta,
+		color = settings.colors.accent,
 		font = { size = 14.0 },
 		padding_left = 0,
 		padding_right = 0,

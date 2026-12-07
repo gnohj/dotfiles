@@ -40,8 +40,8 @@ local function build(colorscheme)
 		other_purple = hex_to_sketchybar(colorscheme.gnohj_color13 or "4A5F7A"),
 		cyan = hex_to_sketchybar(colorscheme.gnohj_color03 or "04d1f9"),
 		grey = hex_to_sketchybar(colorscheme.gnohj_color09 or "6272A4"),
-		-- Roles: values wear text, icons and active markers the accent, secondary and inactive labels muted.
-		text = hex_to_sketchybar(colorscheme.gnohj_text or colorscheme.gnohj_color14 or "c0caf5"),
+		-- Roles: values, icons and active markers all wear the accent so the bar is one color; secondary and inactive labels muted; status keeps red, green, orange and yellow.
+		text = hex_to_sketchybar(colorscheme.gnohj_color03 or colorscheme.gnohj_text or "c0caf5"),
 		muted = hex_to_sketchybar(colorscheme.gnohj_color09 or "6272A4"),
 		accent = hex_to_sketchybar(colorscheme.gnohj_color03 or "04d1f9"),
 		dirty_white = hex_to_sketchybar(colorscheme.gnohj_color14 or "c0caf5", "c8"),
@@ -62,8 +62,8 @@ local function build(colorscheme)
 
 		popup = {
 			bg = hex_to_sketchybar(colorscheme.gnohj_color10 or "021c31", "f1"),
-			-- color04 is the same blue the bar icons use, so a popup reads as belonging to its widget.
-			border = hex_to_sketchybar(colorscheme.gnohj_color04 or "987afb"),
+			-- The accent the bar icons wear, so a popup reads as belonging to its widget.
+			border = hex_to_sketchybar(colorscheme.gnohj_color03 or "04d1f9"),
 		},
 
 		slider = {

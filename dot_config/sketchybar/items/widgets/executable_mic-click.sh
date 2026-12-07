@@ -56,7 +56,7 @@ render_panel() {
   # Rows repaint the panel instead of recolouring by regex: a backslash in a click_script breaks `--query` JSON.
   while IFS= read -r device; do
     color=$GREY
-    [ "$device" = "$current" ] && color=$MAGENTA
+    [ "$device" = "$current" ] && color=$ACCENT
     args+=(--add item mic.pop.device.$counter popup."$NAME"
       --set mic.pop.device.$counter label="$device" label.color="$color"
       click_script="SwitchAudioSource -t input -s $(printf '%q' "$device") && $WIDGETS/mic.sh render && NAME=$NAME $WIDGETS/mic-click.sh rebuild")
