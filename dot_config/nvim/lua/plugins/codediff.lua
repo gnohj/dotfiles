@@ -84,8 +84,8 @@ return {
         max_computation_time_ms = 500,
       },
       highlights = {
-        line_insert = "#1a2419",
-        line_delete = "#2a1818",
+        line_insert = require("config.colors")["gnohj_color30"] or "#1a2419",
+        line_delete = require("config.colors")["gnohj_color32"] or "#2a1818",
       },
       explorer = {
         width = 30, -- Sidebar width in columns (default: 40)

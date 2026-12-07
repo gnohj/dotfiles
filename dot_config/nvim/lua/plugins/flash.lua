@@ -64,7 +64,7 @@ return {
       })
       vim.api.nvim_set_hl(0, "FlashMatch", {
         bg = colors["gnohj_color11"],
-        fg = colors["gnohj_color24"],
+        fg = colors["gnohj_color10"],
       })
     end,
     keys = {

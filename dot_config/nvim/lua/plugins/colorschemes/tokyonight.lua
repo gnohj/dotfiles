@@ -41,112 +41,94 @@ return {
           or global_colors.bg_sidebar
         global_colors.bg_statusline = transparent and global_colors.none
           or colors["gnohj_color10"]
-        global_colors.bg_visual = colors["gnohj_color46"]
-        global_colors.fg = colors["gnohj_color14"]
+        global_colors.bg_visual = colors["gnohj_color13"]
+        global_colors.fg = colors["gnohj_text"] or colors["gnohj_color14"]
         global_colors.fg_dark = colors["gnohj_color09"]
-        global_colors.fg_float = colors["gnohj_color14"]
+        global_colors.fg_float = colors["gnohj_text"] or colors["gnohj_color14"]
         global_colors.fg_gutter = colors["gnohj_color13"]
         global_colors.fg_sidebar = colors["gnohj_color09"]
           or colors["gnohj_color13"]
 
-        -- Border colors
+        -- Only the core slots the terminal, bar and borders wear: text 03 04 05 06 09 11 14 24, with 02 green for git status and 01 for the terminal's ANSI magenta.
+        local c01, c03, c04 = colors["gnohj_color01"], colors["gnohj_color03"], colors["gnohj_color04"]
+        local c05, c06, c09 = colors["gnohj_color05"], colors["gnohj_color06"], colors["gnohj_color09"]
+        local c11, c14 = colors["gnohj_color11"], colors["gnohj_color14"]
+
         global_colors.border = colors["gnohj_color13"]
-        global_colors.border_highlight = colors["gnohj_color42"]
-          or colors["gnohj_color03"]
+        global_colors.border_highlight = c03
         global_colors.black = colors["gnohj_color10"]
 
-        -- blue variants (using new evergarden blue structure with fallbacks)
-        global_colors.blue = colors["gnohj_color04"]
-        global_colors.blue0 = colors["gnohj_color39"] or colors["gnohj_color04"] -- darker blue
-        global_colors.blue1 = colors["gnohj_color42"] or colors["gnohj_color03"] -- bright blue
-        global_colors.blue2 = colors["gnohj_color43"] or colors["gnohj_color03"] -- cyan-blue
-        global_colors.blue5 = colors["gnohj_color44"] or colors["gnohj_color04"] -- light blue
-        global_colors.blue6 = colors["gnohj_color45"] or colors["gnohj_color03"] -- very light blue
-        global_colors.blue7 = colors["gnohj_color46"] or colors["gnohj_color13"] -- dark blue-gray
+        global_colors.blue = c04
+        global_colors.blue0 = colors["gnohj_color39"] or c04
+        global_colors.blue1 = c09
+        global_colors.blue2 = c09
+        global_colors.blue5 = colors["gnohj_text"] or c14
+        global_colors.blue6 = c14
+        global_colors.blue7 = colors["gnohj_color13"]
 
-        -- Grays and darks
-        global_colors.comment = colors["gnohj_color09"]
-        global_colors.dark3 = colors["gnohj_color47"] or colors["gnohj_color13"] -- medium gray
-        global_colors.dark5 = colors["gnohj_color48"] or colors["gnohj_color09"] -- lighter gray
-        global_colors.terminal_black = colors["gnohj_color53"]
-          or colors["gnohj_color13"]
+        global_colors.comment = c09
+        global_colors.dark3 = colors["gnohj_color08"] or colors["gnohj_color13"]
+        global_colors.dark5 = c09
+        global_colors.terminal_black = colors["gnohj_color08"] or colors["gnohj_color13"]
 
-        -- Core colors
-        global_colors.red = colors["gnohj_color11"]
-        global_colors.red1 = colors["gnohj_color31"] or colors["gnohj_color11"] -- darker red
-        global_colors.orange = colors["gnohj_color06"]
-        global_colors.yellow = colors["gnohj_color41"]
-          or colors["gnohj_color05"]
-        global_colors.green = colors["gnohj_color40"] or colors["gnohj_color02"]
-        global_colors.green1 = colors["gnohj_color50"]
-          or colors["gnohj_color02"] -- lime variant
-        global_colors.green2 = colors["gnohj_color51"]
-          or colors["gnohj_color03"] -- aqua variant
-        global_colors.cyan = colors["gnohj_color03"]
-        global_colors.purple = colors["gnohj_color04"]
-        global_colors.magenta = colors["gnohj_color01"]
-        global_colors.magenta2 = colors["gnohj_color52"]
-          or colors["gnohj_color01"] -- purple variant
-        global_colors.teal = colors["gnohj_color49"] or colors["gnohj_color03"] -- darker snow
+        global_colors.red = c11
+        global_colors.red1 = c11
+        global_colors.orange = c06
+        global_colors.yellow = c05
+        global_colors.green = colors["gnohj_color02"]
+        global_colors.green1 = colors["gnohj_text"] or c14
+        global_colors.green2 = c03
+        global_colors.cyan = c03
+        global_colors.purple = c03
+        global_colors.magenta = c03
+        global_colors.magenta2 = c03
+        global_colors.teal = c03
 
-        -- Status colors
-        global_colors.error = colors["gnohj_color11"]
-        global_colors.warning = colors["gnohj_color06"]
-        global_colors.info = colors["gnohj_color43"] or colors["gnohj_color04"]
-        global_colors.hint = colors["gnohj_color49"] or colors["gnohj_color03"]
-        global_colors.todo = colors["gnohj_color04"]
+        global_colors.error = c11
+        global_colors.warning = c06
+        global_colors.info = c04
+        global_colors.hint = c09
+        global_colors.todo = c04
 
-        -- Diff colors
         global_colors.diff = {
-          add = colors["gnohj_color29"] or "#334330",
-          change = colors["gnohj_color35"] or "#202325",
-          delete = colors["gnohj_color31"] or "#433030",
-          text = colors["gnohj_color46"] or colors["gnohj_color13"],
+          add = colors["gnohj_color30"] or "#334330",
+          change = colors["gnohj_color28"] or "#202325",
+          delete = colors["gnohj_color32"] or "#433030",
+          text = colors["gnohj_color13"],
         }
 
-        -- Terminal colors
+        -- Same ANSI slots as the generated Ghostty and Kitty themes.
         global_colors.terminal = {
           black = colors["gnohj_color10"],
-          black_bright = colors["gnohj_color53"] or colors["gnohj_color13"],
-          blue = colors["gnohj_color04"],
-          blue_bright = colors["gnohj_color44"] or colors["gnohj_color04"],
-          cyan = colors["gnohj_color03"],
-          cyan_bright = colors["gnohj_color45"] or colors["gnohj_color03"],
+          black_bright = colors["gnohj_color08"] or colors["gnohj_color13"],
+          blue = c04,
+          blue_bright = c04,
+          cyan = c03,
+          cyan_bright = c03,
           green = colors["gnohj_color02"],
-          green_bright = colors["gnohj_color50"] or colors["gnohj_color02"],
-          magenta = colors["gnohj_color01"],
-          magenta_bright = colors["gnohj_color52"] or colors["gnohj_color01"],
-          red = colors["gnohj_color11"],
-          red_bright = colors["gnohj_color31"] or colors["gnohj_color11"],
-          white = colors["gnohj_color09"],
-          white_bright = colors["gnohj_color14"],
-          yellow = colors["gnohj_color05"],
-          yellow_bright = colors["gnohj_color41"] or colors["gnohj_color05"],
+          green_bright = colors["gnohj_color02"],
+          magenta = c01,
+          magenta_bright = c01,
+          red = c11,
+          red_bright = c11,
+          white = c14,
+          white_bright = c14,
+          yellow = c05,
+          yellow_bright = c05,
         }
 
-        -- Rainbow colors for various plugins
-        global_colors.rainbow = {
-          colors["gnohj_color04"], -- blue
-          colors["gnohj_color41"] or colors["gnohj_color05"], -- yellow
-          colors["gnohj_color40"] or colors["gnohj_color02"], -- green
-          colors["gnohj_color49"] or colors["gnohj_color03"], -- teal
-          colors["gnohj_color01"], -- magenta
-          colors["gnohj_color52"] or colors["gnohj_color01"], -- purple
-          colors["gnohj_color06"], -- orange
-          colors["gnohj_color11"], -- red
-        }
+        global_colors.rainbow = { c04, c05, c03, c06, c11, c14, colors["gnohj_color24"] or c06 }
 
-        -- Git colors
         global_colors.git = {
           add = colors["gnohj_color02"],
-          change = colors["gnohj_color03"],
-          delete = colors["gnohj_color11"],
-          ignore = colors["gnohj_color47"] or colors["gnohj_color13"],
+          change = c05,
+          delete = c11,
+          ignore = colors["gnohj_color13"],
         }
         global_colors.gitSigns = {
-          change = colors["gnohj_color05"],
+          change = c05,
           add = colors["gnohj_color02"],
-          delete = colors["gnohj_color11"],
+          delete = c11,
         }
 
         -- Additional functional colors (keeping existing)
@@ -164,70 +146,35 @@ return {
       end,
       on_highlights = function(hl, hl_colors)
         -- Visual mode highlight
-        hl.Visual = {
-          bg = colors["gnohj_color13"], -- #536571
-          fg = colors["gnohj_color02"], -- #b7ce97
-        }
-        hl.VisualNOS = {
-          bg = colors["gnohj_color13"],
-          fg = colors["gnohj_color02"],
-        }
-
-        -- Change the spell underline color
-        SpellBad = {
-          sp = colors["gnohj_color11"],
-          undercurl = true,
-          bold = true,
-          italic = true,
-        }
-        SpellCap = {
-          sp = colors["gnohj_color12"],
-          undercurl = true,
-          bold = true,
-          italic = true,
-        }
-        SpellLocal = {
-          sp = colors["gnohj_color12"],
-          undercurl = true,
-          bold = true,
-          italic = true,
-        }
-        SpellRare = {
-          sp = colors["gnohj_color04"],
-          undercurl = true,
-          bold = true,
-          italic = true,
-        }
 
         -- Optional RenderMarkdownCode background: gnohj_color02.
 
-        -- Core syntax elements
-        hl["@variable"] = { fg = colors["gnohj_color14"] } -- normal text color for variables
-        hl.Function = { fg = colors["gnohj_color04"] } -- blue for functions
-        hl.Type = { fg = colors["gnohj_color02"] } -- green for types (keep consistent with @type)
-        hl["@function.method.call"] = { fg = colors["gnohj_color04"] } -- method calls
-        hl["@keyword"] = { fg = colors["gnohj_color04"] } -- keywords like const, let, if
-        hl["@keyword.function"] = { fg = colors["gnohj_color04"] } -- function keyword
-        hl["@keyword.return"] = { fg = colors["gnohj_color04"] } -- return keyword
-        hl["@constant"] = { fg = colors["gnohj_color06"] } -- constants
-        hl["@constant.builtin"] = { fg = colors["gnohj_color06"] } -- true, false, null
-        hl["@string"] = { fg = colors["gnohj_color05"] } -- string literals
-        hl["@number"] = { fg = colors["gnohj_color06"] } -- numbers
-        hl["@operator"] = { fg = colors["gnohj_color04"] } -- +, -, =, etc.
-        hl["@module.builtin"] = { fg = colors["gnohj_color06"] } -- built-in modules like 'react', 'node:fs'
-        hl["@module"] = { fg = colors["gnohj_color04"] } -- regular modules
+        -- Tokyo Night paints strings and parameters in hues the terminal palette has no slot for.
+        hl.String = { fg = colors["gnohj_color05"] }
+        hl.Character = { fg = colors["gnohj_color05"] }
+        hl["@variable.parameter"] = { fg = colors["gnohj_color11"] }
+        hl["@type.builtin"] = { link = "@type" }
+        hl["@punctuation.bracket"] = { link = "@operator" }
+        hl["@keyword.operator"] = { link = "@keyword" }
+        hl["@function.builtin"] = { link = "@function" }
+        hl["@constant.builtin"] = { link = "@constant" }
+        hl["@constructor"] = { link = "@type" }
+        hl["@variable.parameter.builtin"] = { link = "@variable.parameter" }
+        hl["@lsp.type.interface"] = { link = "@type" }
+        hl["@lsp.typemod.type.defaultLibrary"] = { link = "@type.builtin" }
+        hl["@lsp.typemod.typeAlias.defaultLibrary"] = { link = "@type.builtin" }
+        hl["@tag.delimiter.tsx"] = { fg = colors["gnohj_color09"] }
+        for _, group in ipairs({ "LspKindInterface", "BlinkCmpKindInterface", "AerialInterfaceIcon", "TroubleIconInterface", "SnacksPickerIconInterface", "NoiceCompletionItemKindInterface" }) do
+          hl[group] = { fg = colors["gnohj_color09"] }
+        end
 
-        -- Object members and properties
-        hl["@variable.member"] = { fg = colors["gnohj_color03"] } -- cyan for object members
-        hl["@property"] = { fg = colors["gnohj_color03"] } -- cyan for properties (consistent)
-
-        -- Types and constructors
-        hl["@type"] = { fg = colors["gnohj_color02"] } -- green for types
-        hl["@constructor"] = { fg = colors["gnohj_color02"] } -- green for constructors (consistent with types)
-
-        -- Special/built-in elements
-        hl["@type.builtin"] = { fg = colors["gnohj_color06"] } -- orange for built-in types (distinct)
-        hl.Special = { fg = colors["gnohj_color06"] } -- orange for special/built-in methods
+        hl.OkMsg = { fg = colors["gnohj_color02"] }
+        hl.GrugFarResultsAddIndicator = { fg = colors["gnohj_color02"] }
+        hl.GrugFarResultsRemoveIndicator = { fg = colors["gnohj_color11"] }
+        hl.PackageInfoUpToDateVersion = { fg = colors["gnohj_color09"] }
+        hl.PackageInfoOutdatedVersion = { fg = colors["gnohj_color11"] }
+        hl.PackageInfoInErrorVersion = { fg = colors["gnohj_color11"] }
+        hl.NeotestWatching = { fg = colors["gnohj_color05"] }
 
         hl.MiniFilesNormal = { bg = transparent and "NONE" or colors["gnohj_color10"] }
         hl.MiniFilesBorder = { fg = colors["gnohj_color04"] }
@@ -238,7 +185,7 @@ return {
         hl.MiniFilesFile = { fg = colors["gnohj_color14"] } -- Regular file names
 
         -- Cursor and selection
-        hl.MiniFilesCursorLine = { bg = colors["gnohj_color16"] } -- Current line highlight
+        hl.MiniFilesCursorLine = { bg = colors["gnohj_selection"] } -- Current line highlight
         hl.MiniFilesCursorLineFocused = { bg = colors["gnohj_color03"], fg = colors["gnohj_color10"], bold = true }
 
         -- Yazi.nvim
@@ -252,7 +199,7 @@ return {
           italic = true,
         }
 
-        hl.DiffviewFolderSign = { fg = colors["gnohj_color35"] }
+        hl.DiffviewFolderSign = { fg = colors["gnohj_color03"] }
         hl.DiffviewNonText = { fg = hl_colors.comment }
         hl.diffAdded = { fg = colors["gnohj_color02"], bold = true } -- Green for added lines
         hl.diffChanged = { fg = colors["gnohj_color05"], bold = true } -- Yellow for changed
@@ -276,11 +223,7 @@ return {
         hl.DiagnosticWarn = { fg = colors["gnohj_color06"] } -- use orange instead of gnohj_color12
         hl.DiagnosticInfo = { fg = colors["gnohj_color04"] } -- use blue instead of cyan
         hl.DiagnosticHint = { fg = colors["gnohj_color09"] } -- use comment color
-        DiagnosticInfo = { fg = colors["gnohj_color04"] }
-        DiagnosticHint = { fg = colors["gnohj_color09"] }
-        DiagnosticWarn = { fg = colors["gnohj_color06"] }
-        DiagnosticOk = { fg = colors["gnohj_color04"] }
-        DiagnosticError = { fg = colors["gnohj_color11"] }
+        hl.DiagnosticOk = { fg = colors["gnohj_color02"] }
 
         hl.GitSignsAdd = { fg = colors["gnohj_color02"] }
         hl.GitSignsChange = { fg = colors["gnohj_color05"] }
@@ -301,10 +244,10 @@ return {
         }
 
         -- fff.nvim picker normal text (filename, prompt body) — gnohj white.
-        hl.FFFNormal = { fg = colors["gnohj_color6"] }
+        hl.FFFNormal = { fg = colors["gnohj_text"] or colors["gnohj_color14"] }
 
         -- FFF's default Comment link clashes with the selected row.
-        hl.FFFDirectoryPath = { fg = colors["gnohj_color47"] }
+        hl.FFFDirectoryPath = { fg = colors["gnohj_color09"] }
 
         -- FFF git colors match gitsigns, mini.diff, and diff highlights.
         hl.FFFGitStaged = { fg = colors["gnohj_color02"] }

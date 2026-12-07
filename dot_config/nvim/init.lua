@@ -34,7 +34,9 @@ if vim.g.theme_transparent == "transparent" then
       "EndOfBuffer",
       "MsgArea",
     }) do
-      vim.api.nvim_set_hl(0, group, { bg = "none" })
+      local hl = vim.api.nvim_get_hl(0, { name = group, link = false })
+      hl.bg = nil
+      vim.api.nvim_set_hl(0, group, hl)
     end
   end
   clear_bg()

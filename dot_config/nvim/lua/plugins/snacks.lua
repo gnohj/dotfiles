@@ -117,7 +117,7 @@ end
 
 local rainbow_colors = {
   colors["gnohj_color04"],
-  colors["gnohj_color02"],
+  colors["gnohj_color14"],
   colors["gnohj_color03"],
   colors["gnohj_color05"],
   colors["gnohj_color06"],
