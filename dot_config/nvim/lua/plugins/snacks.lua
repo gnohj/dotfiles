@@ -358,7 +358,7 @@ local function start_header_fade()
   })
 end
 
-local function get_header()
+local function get_header(first_word)
   start_header_fade()
   local blue = colors["gnohj_color04"]
   if blue then
@@ -398,6 +398,9 @@ local function get_header()
       end
     end
     name = name:gsub("%-+$", "")
+  end
+  if first_word then
+    name = name:match("^[^-_ ]+") or name
   end
 
   local section = { width = 2000, align = "center", padding = 0 }
@@ -661,6 +664,9 @@ local function adaptive_sections(dashboard)
   local size = dashboard._size
   dashboard.opts.width = math.max(20, math.min(DASHBOARD_WIDTH, size.width - 2))
   local header = get_header()
+  if header_width(header) > size.width then
+    header = get_header(true)
+  end
   if header_width(header) > size.width then
     header = nil
   end
