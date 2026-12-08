@@ -1,0 +1,9 @@
+{{- /* The Rex entries as sesh sees them: a rex_host entry is named <rex_label|name>@<rex_host>, so sesh's all_hosts routing opens it on that host. */ -}}
+{{- $sessions := list -}}
+{{- range (includeTemplate "dot_config/rex/entries.toml.tmpl" . | fromToml).session -}}
+{{-   if hasKey . "rex_host" -}}
+{{-     $_ := set . "name" (printf "%s@%s" (get . "rex_label" | default .name) .rex_host) -}}
+{{-   end -}}
+{{-   $sessions = append $sessions . -}}
+{{- end -}}
+{{ dict "session" $sessions | toToml }}

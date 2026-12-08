@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# rex as sesh 2.35 sees it: session labels carry entries.lua's glyph ("🌿 dotfiles") but sesh matches bare names, so names resolve with the glyph ignored, a label with no glyph is listed and looked up with a default one, new sessions go through session_open, and captures get the -s sesh omits.
+# rex as sesh sees it, here or on a `-S HOST`: session labels carry entries.lua's glyph ("🌿 dotfiles") but sesh matches bare names, so names resolve with the glyph ignored, a label with no glyph is listed and looked up with a default one, new sessions go through session_open (a NAME@HOST one through rex-session-ctl, an entry already running on another host is reused), and captures get the -s sesh omits.
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$here" | paste -sd: -)
 export PATH
@@ -7,31 +7,65 @@ export PATH
 bare='sub("^[^[:alnum:]]*"; "")'
 plain_glyph="✨"
 fresh_dir="${XDG_STATE_HOME:-$HOME/.local/state}/sesh-shim"
+twin_dir="$fresh_dir/twin"
 
 resolve() {
   case "$1" in
     session:* | block:* | window:*) printf '%s' "$1" ;;
     *)
       local id
-      id=$(rex --autostart=false session ls --json --short=false 2>/dev/null |
+      id=$(rex ${server[@]+"${server[@]}"} --autostart=false session ls --json --short=false 2>/dev/null |
         jq -r --arg n "$1" "first(.sessions[]? | select((.label | $bare) == (\$n | $bare)) | .session_id) // empty")
       printf '%s' "${id:-$1}"
       ;;
   esac
 }
 
-lead=()
-[ "${1:-}" = --autostart=false ] && lead=(--autostart=false) && shift
+# A rex_host entry that owns the label on a host keeps that session its own, so x/z and hm/h stay apart.
+remote_twin() {
+  local entries host id
+  entries=$(python3 -B "$here/../entries.py")
+  jq -e --arg n "$1" 'any(.[]; .name == $n and .rex_host == null)' <<<"$entries" >/dev/null || return 1
+  while IFS= read -r host; do
+    jq -e --arg n "$1" --arg h "$host" 'any(.[]; .rex_host == $h and (.rex_label // .name) == $n)' <<<"$entries" >/dev/null && continue
+    id=$(server=(-S "$host") && resolve "$1")
+    case "$id" in session:*) printf '%s~%s' "$(jq -rn --arg h "$host" '$h | gsub("[^A-Za-z0-9]"; "-")')" "$id" && return 0 ;; esac
+  done < <(timeout 2 rex --autostart=false hosts --json 2>/dev/null | jq -r '.hosts[]?.host.label')
+  return 1
+}
+
+lead=() server=()
+while :; do
+  case "${1:-}" in
+    --autostart=false) lead+=("$1") && shift ;;
+    -S) server=(-S "${2:-}") && lead+=("${server[@]}") && shift 2 ;;
+    *) break ;;
+  esac
+done
 
 case "${1:-} ${2:-}" in
   "session ls")
-    rex "${lead[@]}" "$@" | jq -c ".sessions |= [.[] | ., (.label |= $bare), (select((.label | $bare) == .label) | .label |= \"$plain_glyph \" + .)]"
+    twins='[]'
+    [ ${#server[@]} -eq 0 ] && twins=$(find "$twin_dir" -type f -mmin -1 -exec cat {} + 2>/dev/null | jq -sc .)
+    rex "${lead[@]}" "$@" | jq -c --argjson twins "${twins:-[]}" ".sessions |= [.[] | ., (.label |= $bare), (select((.label | $bare) == .label) | .label |= \"$plain_glyph \" + .)] + \$twins"
     exit "${PIPESTATUS[0]}"
     ;;
   "session new")
     name="$3" dir="$PWD"
     [ "${4:-}" = -c ] && dir="${5:-$PWD}"
+    host="${name##*@}"
+    if [ "$host" != "$name" ] && rex --autostart=false hosts --json 2>/dev/null | jq -e --arg h "$host" 'any(.hosts[]; .host.label == $h)' >/dev/null; then
+      server=(-S "$host") label="${name%@*}"
+      case "$(resolve "$label")" in session:*) exit 0 ;; esac
+      entry=$(python3 -B "$here/../entries.py" | jq -r --arg l "$label" --arg h "$host" 'first(.[] | select(.rex_host == $h and (.rex_label // .name) == $l) | .name) // empty')
+      [ -n "$entry" ] || { echo "no entries.toml entry opens $name" >&2; exit 1; }
+      exec "$here/../rex-session-ctl" layout --entry "$entry"
+    fi
     case "$(resolve "$name")" in session:*) exit 0 ;; esac
+    if twin=$(remote_twin "$name"); then
+      mkdir -p "$twin_dir" && jq -cn --arg l "$name" --arg s "twin:$twin" '{label: $l, session_id: $s}' >"$twin_dir/${name//\//%}"
+      exit 0
+    fi
     client=$("$here/../rex-app-client")
     [ -n "$client" ] || { echo "no connected Rex app" >&2; exit 1; }
     rex --autostart=false -C "$client" do session_open --args "$(jq -cn --arg l "$name" --arg d "$dir" '{label: $l, dir: $d, background: "1"}')" || exit
@@ -48,6 +82,9 @@ if [ "${1:-} ${2:-}" = "do -e" ] && [[ "${3:-}" == *session.attach_all* ]]; then
   rex "${lead[@]}" "$@" | jq -c ".sessions[]?.label |= if ($bare) == . then \"$plain_glyph \" + . else . end"
   exit "${PIPESTATUS[0]}"
 fi
+
+# sesh wraps to the first tab after every startup, which would cycle tabs in a running session; a session sesh opens has one.
+[ "${1:-} ${2:-}" = "window focus" ] && [ "${*: -2}" = "next --wrap" ] && exit 0
 
 # sesh types a startup command into any session it thinks it opened; only a session created just above may take one, never a running program.
 if [ "${1:-}" = send ]; then
@@ -78,5 +115,9 @@ case "${1:-}" in
     exec rex "${lead[@]}" "${out[@]}"
     ;;
 esac
+
+for a in "$@"; do
+  case "$a" in session_id=twin:*) exec "$here/../rex-session-ctl" workspace focus "${a#session_id=twin:}" ;; esac
+done
 
 exec rex "${lead[@]}" "$@"
