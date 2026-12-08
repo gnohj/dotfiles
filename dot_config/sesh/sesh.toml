@@ -11,17 +11,12 @@ import = ["~/.config/sesh/entries.toml"]
 all_hosts = true
 
 [tui]
-show_icons = true
-show_windows = true
+show_icons = false
+show_windows = false
 prompt = "⚡"
 placeholder = "Choose a session"
 pointer = "👉"
 group_separator = true
-
-[icons]
-rex = { icon = "🟢" }
-config = { icon = "🔧" }
-zoxide = { icon = "📁" }
 
 [default_session]
 preview_command = "eza --all --icons --color=always {} && echo '---' && git -C {} status --short"
