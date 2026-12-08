@@ -54,10 +54,10 @@ local function build(colorscheme)
 
 		glass = {
 			bar = 0x00000000,
-			-- The theme background at 70%, so bar text keeps the contrast it was checked for whatever the wallpaper.
-			pill = hex_to_sketchybar(colorscheme.gnohj_color10 or "021c31", "b3"),
+			-- The theme background at 50% with a faint shadow, so pills read as frosted glass like a Rex window rather than a raised slab.
+			pill = hex_to_sketchybar(colorscheme.gnohj_color10 or "021c31", "80"),
 			rim = 0x33ffffff,
-			shadow = 0x59000000,
+			shadow = 0x26000000,
 		},
 
 		popup = {
