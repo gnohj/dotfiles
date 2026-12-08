@@ -72,7 +72,6 @@ These apps need to control your computer:
 - ✅ AEServer
 - ✅ rift (tiling window manager; after granting, run `rift service restart`)
 - ✅ BetterDisplay (display management)
-- ✅ borders (4 instances - window decoration)
 - ✅ Ghostty (terminal emulator)
 - ✅ Homerow (keyboard navigation)
 - ✅ kanata (keyboard remapper)

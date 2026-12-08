@@ -71,7 +71,7 @@ if [ "$OS" = "Darwin" ]; then
 fi
 
 # Pre-create log directories so launchd services don't fail silently on first fire.
-mkdir -p "$HOME/.logs/"{skhd,borders,sketchybar,github-auto-push,sb-audit,cleanup,kanata,watchdog}
+mkdir -p "$HOME/.logs/"{skhd,riftborders,sketchybar,github-auto-push,sb-audit,cleanup,kanata,watchdog}
 print_success "Log directories ready at ~/.logs/"
 
 # --- PHASE 2: SSH KEY AND SECRETS SETUP FROM BITWARDEN ---
@@ -700,7 +700,7 @@ fi
 PENDING=$((PENDING + 1))
 echo "[$PENDING] TCC Permissions (System Settings > Privacy & Security)"
 echo "    Cannot be scripted - must be granted manually."
-echo "    Accessibility:    rift, borders (x4), Ghostty, kanata, kitty, Tinycast Beta, sketchybar, skhd"
+echo "    Accessibility:    rift, Ghostty, kanata, kitty, Tinycast Beta, sketchybar, skhd"
 echo "    Full Disk Access: Ghostty, kitty"
 echo "    Input Monitoring: kanata  <-- re-grant after any kanata Homebrew upgrade"
 echo "    Automation:       Ghostty, osascript, sketchybar, skhd"

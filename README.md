@@ -20,7 +20,7 @@ My personal dotfiles for macOS and Linux.
 - **System Management**: [Nix-Darwin](https://github.com/LnL7/nix-darwin)
 - **Package Management**: [Homebrew](https://brew.sh/)
 - **Secrets Management**: [Bitwarden](https://bitwarden.com/) via [rbw](https://github.com/doy/rbw)
-- **Window Management**: [Rift](https://github.com/acsandmann/rift), [JankyBorders](https://github.com/FelixKratz/JankyBorders), [Sketchybar](https://github.com/FelixKratz/SketchyBar)
+- **Window Management**: [Rift](https://github.com/acsandmann/rift), [riftborders](https://github.com/acsandmann/riftborders), [Sketchybar](https://github.com/FelixKratz/SketchyBar)
 - **Launcher**: [Tinycast](https://github.com/abue-ammar/tinycast)
 - **Hotkeys**: [skhd](https://github.com/koekeishiya/skhd)
 - **Keyboard**: [Kanata](https://github.com/jtroo/kanata)

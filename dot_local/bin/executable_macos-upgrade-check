@@ -104,7 +104,7 @@ check_keyboard() {
 
 check_desktop() {
   local p
-  for p in sketchybar rift skhd borders; do
+  for p in sketchybar rift skhd riftborders; do
     if pgrep -x "$p" >/dev/null; then
       ok "$p" "running"
     else

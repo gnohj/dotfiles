@@ -20,7 +20,6 @@
     # Taps (third-party repositories)
     taps = [
       "blacktop/tap"
-      "FelixKratz/formulae"
       "oven-sh/bun"
       "fastly/tap"
       "pulumi/tap"
@@ -41,7 +40,7 @@
       "rjyo/moshi/moshi-hook"
 
       # System services & window management
-      "FelixKratz/formulae/borders"
+      "acsandmann/tap/riftborders" # window borders
       "media-control" # now-playing bridge for the Spotify PWA (no AppleScript dictionary)
       # sketchybar: built from the latest upstream release plus local patches by ~/.local/bin/sketchybar-update
       "blacktop/tap/lporg" # save/restore the Launchpad grid; a cask churn wipes it otherwise

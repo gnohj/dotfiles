@@ -34,7 +34,7 @@ tasks
 # A link colorscheme-set.sh points at the picked scheme; a source copy would be put back over it on every apply.
 .config/colorscheme/active/active-colorscheme.sh
 # Written by colorscheme-set.sh (generate_borders_config) from the active theme; a source copy pinned one theme's border colours.
-.config/borders/bordersrc
+.config/riftborders/config.toml
 # Same for ghosttyfetch's colours (generate_ghosttyfetch_config).
 .config/ghosttyfetch/config.json
 # Same story: colorscheme-set.sh (generate_lazygit/btop/starship/yazi)
@@ -81,7 +81,7 @@ Library/
 .config/finicky
 
 # macOS window management & system utilities
-.config/borders/
+.config/riftborders/
 .config/helium/
 .config/rift/
 .config/launchpad/

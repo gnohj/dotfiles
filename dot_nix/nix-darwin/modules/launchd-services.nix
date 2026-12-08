@@ -167,18 +167,15 @@ in
       };
     };
 
-    # Borders - Window border visualization
-    # KeepAlive = true so colorscheme-set.sh can restart it and launchd brings it back
-    borders = {
+    # riftborders - window borders; reads ~/.config/riftborders/config.toml, recolored live by colorscheme-set.sh
+    riftborders = {
       serviceConfig = {
-        ProgramArguments = [ "${homeDir}/.config/borders/bordersrc" ];
+        ProgramArguments = [ "/opt/homebrew/bin/riftborders" ];
         KeepAlive = true;
         RunAtLoad = true;
-        # Default respawn throttle is 10s, which stalls back-to-back `theme` runs
-        ThrottleInterval = 1;
         ProcessType = "Interactive";
-        StandardOutPath = "${homeDir}/.logs/borders/launchagent.out.log";
-        StandardErrorPath = "${homeDir}/.logs/borders/launchagent.err.log";
+        StandardOutPath = "${homeDir}/.logs/riftborders/launchagent.out.log";
+        StandardErrorPath = "${homeDir}/.logs/riftborders/launchagent.err.log";
       };
     };
 

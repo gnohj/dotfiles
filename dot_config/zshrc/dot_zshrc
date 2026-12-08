@@ -404,7 +404,7 @@ fi
 #--                      Homebrew Package Manager
 #-------------------------------------------------------------------------------
 # Add Homebrew to PATH (for packages managed by nix-darwin)
-# Examples: pay-respects, skhd, borders, etc.
+# Examples: pay-respects, skhd, riftborders, etc.
 if [ -d '/opt/homebrew/bin' ]; then
   export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$PATH"
 fi
