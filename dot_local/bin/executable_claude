@@ -36,6 +36,14 @@ if [ -z "$_bin" ]; then
   exit 127
 fi
 
+# Infinitary 0.8+ signs each account into a folder of its own and picks the account itself, so its runs bypass claude-account.
+case "${CLAUDE_CONFIG_DIR:-}" in
+"$HOME"/.claude-infinitary-*/*) ;;
+"$HOME"/.claude-infinitary-*)
+  exec env -u CLAUDE_CODE_OAUTH_TOKEN -u CLAUDE_ACCOUNT "$_bin" "$@"
+  ;;
+esac
+
 # Infinitary renews its default login through these, so they must reach the native store.
 case "${1:-}" in
 auth | doctor)
