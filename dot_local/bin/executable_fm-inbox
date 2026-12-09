@@ -9,9 +9,11 @@
 """
 import fcntl
 import glob
+import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -121,6 +123,42 @@ def claude(prompt, tools, schema, model, budget, timeout):
 
 
 
+AXI_APP = "/Applications/Infinitary.app/Contents/Resources/axi-bin/infinitary-axi"
+
+
+def request_id(permalink):
+    """The command takes one word of letters, digits and ._:@/+- up to 128; every other character becomes _XX (its hex) so two links never share an id."""
+    rid = re.sub(r"[^A-Za-z0-9._:@/+-]", lambda m: f"_{ord(m[0]):02x}", permalink)
+    return rid if len(rid) <= 128 else "slack:" + hashlib.sha256(permalink.encode()).hexdigest()
+
+
+def note_ask(item):
+    """Show one new Slack ask as an Infinitary card. The permalink is the request id, so a repeat records once. Returns whether Infinitary took it."""
+    axi = shutil.which("infinitary-axi") or (AXI_APP if os.access(AXI_APP, os.X_OK) else None)
+    if not axi:
+        return False
+    words = f"Slack ask from {item['from']} in {item['channel']}: {item['text']}"
+    if item.get("due"):
+        words += f" (due {item['due']})"
+    words += f" {item['permalink']}"
+    try:
+        r = subprocess.run([axi, "note", words, "--request-id", request_id(item["permalink"]), "--source", "fm-inbox-slack"],
+                           capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    if r.returncode:
+        log(f"infinitary note failed: {(r.stderr or r.stdout).strip()[-200:]}")
+    return r.returncode == 0
+
+
+def notify_asks(st):
+    """Only items added by a sweep carry noted=False; items from before the bridge have no flag and are never sent. A failed note is retried next sweep."""
+    for x in st["items"]:
+        if x.get("noted") is False and not x["ticked"]:
+            if x["kind"] != "ask" or note_ask(x):
+                x["noted"] = True
+
+
 def slack_state():
     return {"me": None, "last_at": 0, "items": [], "dismissed": [], "handled": [], "status": {}, **load(SLACK_FILE, {})}
 
@@ -198,7 +236,7 @@ def slack_merge(st, out, now):
         if old:
             old.update({k: v for k, v in it.items()})
         else:
-            st["items"].append({**it, "at": now, "ticked": False, "ticked_at": None})
+            st["items"].append({**it, "at": now, "ticked": False, "ticked_at": None, "noted": False})
     for link in out.get("resolved") or []:
         x = next((i for i in st["items"] if i["permalink"] == link), None)
         if x and not x["ticked"]:
@@ -227,6 +265,7 @@ def slack(force=False):
             st["status"] = {"connected": False, "error": "Slack is not connected: run /mcp in a work Claude session and authenticate slack", "at": now}
         else:
             slack_merge(st, out, now)
+            notify_asks(st)
             st["status"] = {"connected": True, "error": out.get("error") or "", "at": now, "cost": cost}
         log(f"slack swept: {len(out.get('items') or [])} items, ${cost:.2f}")
     except (RuntimeError, subprocess.TimeoutExpired) as e:
