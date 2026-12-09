@@ -23,7 +23,8 @@ BULK_LIMIT = 5
 
 REM_RE = re.compile(r"(?:^|\s)rem:([0-9A-Fa-f-]{36})(?=\s|$)")
 EVT_RE = re.compile(r"(?:^|\s)evt:(\S+)(?=\s|$)")
-DUE_RE = re.compile(r"(?:^|\s)due:(\d{4}-\d{2}-\d{2})(?=\s|$)")
+# Reminders dues are date-only, so a tuxedo time (due:DATE THH:MM) is kept on the line but never synced.
+DUE_RE = re.compile(r"(?:^|\s)due:(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}))?(?=\s|$)")
 PRI_RE = re.compile(r"^\((?P<p>[A-Z])\)\s+")
 # A threshold is absolute or an offset from due (-3d); both must resolve to one date.
 T_RE = re.compile(r"(?:^|\s)t:(\d{4}-\d{2}-\d{2}|[-+]?\d+[dbwmy])(?=\s|$)")
@@ -160,6 +161,7 @@ def parse(line):
         "rem": rem.group(1) if rem else None,
         "evt": evt.group(1) if evt else None,
         "due": due.group(1) if due else None,
+        "due_time": due.group(2) if due else None,
         "alarm": resolve_threshold(thr.group(1) if thr else None,
                                    due.group(1) if due else None),
         "title": " ".join(title.split()),
@@ -406,7 +408,8 @@ def sync_once(dry=False, allow_bulk=False):
             # Reminders moved since we last looked; it wins for title and due.
             new = t["raw"]
             if r["due"]:
-                new = set_token(new, "due", r["due"])
+                # Keep the time when the day moves, like tuxedo's own reschedule.
+                new = set_token(new, "due", f"{r['due']}T{t['due_time']}" if t["due_time"] else r["due"])
             elif t["due"]:
                 new = drop_token(new, "due")
             if r["title"] and r["title"] != t["title"]:
