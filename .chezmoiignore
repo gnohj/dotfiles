@@ -220,6 +220,11 @@ Library/
 # Infinitary's Linux work service drop-in - the Mac runs that work as a launchd job of its own.
 .config/systemd/user/com.getinfinitary.infinitary.work.service.d/no-ozone-hint.conf
 
+# Infinitary package updater - Linux only; the Mac app updates itself.
+.config/systemd/user/infinitary-update.service
+.config/systemd/user/infinitary-update.timer
+.local/bin/infinitary-update
+
 # mise trust list for user services — read by the systemd user manager, so inert on macOS.
 .config/environment.d/
 {{- end }}

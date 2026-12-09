@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# infinitary-update [--force] - once the Mac runs another Infinitary, install the stable release on this box's pacman package, which the Mac's own device update cannot replace.
+set -uo pipefail
+
+[ "$(uname)" = Linux ] || exit 0
+have=$(pacman -Q infinitary-bin 2>/dev/null | awk '{ print $2 }')
+[ -n "$have" ] || exit 0
+
+service=com.getinfinitary.infinitary.work.service
+log="$HOME/.config/infinitary/work/service.log"
+manifest_url=https://raw.githubusercontent.com/infinitary-labs/homebrew-tap/main/infinitary-builds.json
+
+# Only a Mac on another version stops this box taking work, so only then is the restart free; --force skips the check.
+if [ "${1:-}" != --force ]; then
+  last=$(grep -E 'is in reach\.|has another version of Infinitary' "$log" 2>/dev/null | tail -n 1)
+  [[ "$last" == *"has another version"* ]] || exit 0
+fi
+
+manifest=$(curl -fsSL --max-time 20 "$manifest_url") || { echo "infinitary-update: could not fetch $manifest_url" >&2; exit 1; }
+version=$(jq -r '.channels.stable.version // empty' <<<"$manifest" 2>/dev/null)
+[[ "$version" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] || { echo "infinitary-update: the manifest names no stable version" >&2; exit 1; }
+
+if (( $(vercmp "${have%-*}" "$version") >= 0 )); then
+  [ "${1:-}" = --force ] || echo "infinitary-update: the Mac runs another version, but infinitary-bin $have is already the stable $version - update Infinitary on the Mac" >&2
+  exit 0
+fi
+
+upgrade=/usr/local/sbin/infinitary-upgrade
+if ! sudo -n "$upgrade" "$version"; then
+  echo "infinitary-update: $upgrade $version failed or needs a password - run chezmoi apply in a terminal on this box to install it" >&2
+  exit 1
+fi
+systemctl --user is-enabled --quiet "$service" 2>/dev/null && systemctl --user restart "$service"
+echo "infinitary-update: infinitary-bin $have -> $version"

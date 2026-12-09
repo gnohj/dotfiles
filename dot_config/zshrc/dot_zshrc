@@ -341,6 +341,10 @@ update() {
     print -P "%F{cyan}==> rex upgrade%f"
     "$HOME/.local/bin/rex-update" || { print -P "%F{red}   rex upgrade failed - continuing%f"; failed+=("rex upgrade"); }
   fi
+  if [[ "$OSTYPE" == linux* && -x "$HOME/.local/bin/infinitary-update" ]] && pacman -Q infinitary-bin >/dev/null 2>&1; then
+    print -P "%F{cyan}==> infinitary upgrade%f"
+    "$HOME/.local/bin/infinitary-update" || { print -P "%F{red}   infinitary upgrade failed - continuing%f"; failed+=("infinitary upgrade"); }
+  fi
   if [[ "$OSTYPE" == darwin* ]] && command -v mas >/dev/null 2>&1; then
     print -P "%F{cyan}==> mas upgrade%f"
     mas upgrade || { print -P "%F{red}   mas upgrade failed - continuing%f"; failed+=("mas upgrade"); }
