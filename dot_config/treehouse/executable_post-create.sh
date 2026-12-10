@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # treehouse post_create hook — prep a freshly provisioned/reset pool worktree so
-# gh-dash `M` reviews and orchestrator `-e` agents get deps + env ready.
+# fm-todo PR checkouts and orchestrator `-e` agents get deps + env ready.
 #
 # Deliberately LEAN vs wt-setup (~/.local/bin/worktree): this does NOT create a
 # thread-state note, wire up Rex/pbcopy sessions, run codegen, fire
 # notifications, or kill windows — treehouse owns the pool-worktree lifecycle,
 # so all we want is a usable checkout. Just three things:
 #   1. copy .env files + .no-mistakes.yaml from the repo's main worktree (if missing here)
-#   2. pnpm install via install-deps.sh - backgrounded, and skipped for review-*
+#   2. pnpm install via install-deps.sh - backgrounded, and skipped for fm-open-*
 #      leases (fm-todo pr-open runs it after the PR checkout instead)
 #   3. register the path with zoxide
 #
@@ -98,10 +98,10 @@ if [ -n "$common" ]; then
   fi
 fi
 
-# 2 - install-deps.sh (shared with fm-todo pr-open); review leases defer so it sees the PR's manifests.
+# 2 - install-deps.sh (shared with fm-todo pr-open); PR leases defer so it sees the PR's manifests.
 case "${TREEHOUSE_LEASE_HOLDER:-}" in
-  review-* | fm-open-*)
-    echo "review lease (${TREEHOUSE_LEASE_HOLDER}) - deferring pnpm install to fm-todo pr-open"
+  fm-open-*)
+    echo "PR lease (${TREEHOUSE_LEASE_HOLDER}) - deferring pnpm install to fm-todo pr-open"
     ;;
   *)
     "$HOME/.config/treehouse/install-deps.sh" "$WT" || true

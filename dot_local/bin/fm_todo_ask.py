@@ -480,8 +480,6 @@ def call_options(call, value, field):
 
 CHIP = re.compile(r'\[\{\{([^{}]*)\}\}\]\((\S+?)(?: "([^"]*)")?\)')
 ACTIONS = {
-    "resolve": ("Send firstmate to fix and reply", "it changes code where a thread is right, replies on each and resolves them"),
-    "fixci": ("Send firstmate to fix CI", "it reads the failing checks, repairs them and pushes"),
     "merge": ("Merge it", "approvals and checks are in"),
     "retire": ("Ask firstmate to retire it", "it checks nothing is unpushed first"),
     "artifact": ("Open the artifact", "the scout's finished page"),
@@ -495,10 +493,9 @@ ACTIONS = {
     "edit": ("Open its worktree in the editor", ""),
     "wtdiff": ("Show its live diff", "everything it changed against the base, pushed or not"),
     "diff": ("Review the diff", ""),
-    "review-diff": ("Review it in Hunk", "the diff with an agent beside it"),
     "start": ("Start the ticket", ""),
 }
-FIRST_CHOICE = ("resolve", "fixci", "merge", "retire", "artifact", "slack/hand")
+FIRST_CHOICE = ("merge", "retire", "artifact", "slack/hand")
 
 
 def board_item(title):
@@ -534,9 +531,9 @@ def item_call(spec, chips, title, ref, qid):
     """A board-made card's choices: every action the item offers on the board, the one that settles it first and recommended."""
     from fm_todo_action import ACT, act
     from urllib.parse import parse_qs, urlsplit
-    choices, why_first = [], ""
+    choices = []
     if qid.startswith("pr:"):
-        why_first = pr_threads(spec, qid[3:])
+        pr_threads(spec, qid[3:])
     for chip, url, tip in chips:
         if not url.startswith(ACT + "/"):
             if url.startswith("https://") and "magenta." not in chip:
@@ -562,7 +559,7 @@ def item_call(spec, chips, title, ref, qid):
     best = next((c for want in FIRST_CHOICE for c in choices if c[0] == want), choices[0])
     choices.sort(key=lambda c: c is not best)
     spec["callout"] = spec.get("callout") or {"label": "Your call", "text": "What do you want to do with this?"}
-    spec["rows"].append({"label": "Recommends", "text": best[1] + (f": {why_first or best[2]}" if why_first or best[2] else "")})
+    spec["rows"].append({"label": "Recommends", "text": best[1] + (f": {best[2]}" if best[2] else "")})
     for n, (path, label, why, url) in enumerate(choices[:8]):
         spec["options"].append({"key": str(n + 1), "label": label, "why": why, "recommended": n == 0, "url": url})
 
@@ -589,7 +586,7 @@ def short(text, limit):
 
 
 def pr_threads(spec, pr):
-    """Each open review thread on your PR as a section of the card; returns why sending firstmate is the pick."""
+    """Each open review thread on your PR as a section of the card."""
     repo, _, number = pr.partition("#")
     try:
         with open(os.path.join(LIBRARY, "my-prs.json")) as f:
@@ -597,9 +594,6 @@ def pr_threads(spec, pr):
     except (OSError, ValueError):
         mine = False
     threads = open_threads(repo, number) if mine and number.isdigit() else []
-    if not threads:
-        return ""
-    stale = sum(1 for t in threads if t.get("isOutdated"))
     for n, t in enumerate(threads[:8], 1):
         notes = t["comments"]["nodes"]
         who = lambda c: "@" + ((c.get("author") or {}).get("login") or "someone")
@@ -609,10 +603,6 @@ def pr_threads(spec, pr):
         if len(notes) > 1:
             text += f" · {len(notes) - 1} more, last from {who(notes[-1])}: {short(notes[-1].get('bodyText'), 160)}"
         spec["sections"].append({"label": label, "text": text})
-    count = f"{len(threads)} review thread{'s' if len(threads) > 1 else ''}"
-    spec["callout"] = {"label": "Your call", "text": f"{count} on #{number} are open and nobody is answering them. Who handles them?"}
-    return (f"all {stale} sit on code that has changed since, so most need a reply and a resolve, not new code" if stale == len(threads)
-            else "it reads each thread, fixes what is right, replies and resolves")
 
 
 LIBRARY = os.path.expanduser("~/.local/state/lavish-library")

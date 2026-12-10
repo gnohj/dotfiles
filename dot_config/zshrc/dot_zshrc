@@ -923,7 +923,7 @@ ghe() {
 # RTK token savings graph
 alias rtkg='rtk gain --graph'
 
-# Drops bot-authored PRs (renovate, dependabot, changesets and the like) from a gh search result.
+# ghpr's bot filter: drops bot-authored PRs from a gh search result.
 ghpr_drop_bots() {
   jq '[.[] | select((.author.login // "" | ascii_downcase | sub("\\[bot\\]$"; "")) as $a | ["renovate", "dependabot", "github-actions", "changesets", "changeset-bot", "greenkeeper", "snyk-bot", "imgbot", "codecov", "allcontributors", "semantic-release-bot", "release-please"] | index($a) | not)]'
 }
@@ -952,7 +952,7 @@ ghpr() {
   echo ""
 
   # PRs I'm involved in (not authored by me)
-  local involved_prs=$(env -u GH_TOKEN -u GITHUB_TOKEN gh search prs --involves=@me --state=open --json author,number,title,repository 2>/dev/null | "$bot_filter" | jq '[.[] | select(.author.login != "gnohj")]')
+  local involved_prs=$(env -u GH_TOKEN -u GITHUB_TOKEN gh search prs --involves=@me --state=open --json author,number,title,repository 2>/dev/null | ghpr_drop_bots | jq '[.[] | select(.author.login != "gnohj")]')
   local involved_count=$(echo "$involved_prs" | jq 'length')
   echo "${cyan}🔗 PRs I'm Involved In: ${involved_count}${reset}"
   [[ "$involved_count" -gt 0 ]] && echo "$involved_prs" | eval "$format_prs"
@@ -1443,20 +1443,18 @@ cdm() {
 }
 
 # List (and with -r, return) ORPHANED treehouse pool leases: slots that are
-# leased but have NO pane sitting inside them - the gh-dash review or
-# orchestrator agent that borrowed the slot is gone, so it's silently holding
-# pool capacity (the leak that stranded 19153/19179 before). Reads treehouse's
-# own per-pool state files, so it spans EVERY pool (web review, inferno,
-# orchestration) regardless of cwd. Complements gh-dash `R` (review pool only)
-# and wtrm.
+# leased but have NO pane sitting inside them - the agent that borrowed the
+# slot is gone, so it's silently holding pool capacity (the leak that stranded
+# 19153/19179 before). Reads treehouse's own per-pool state files, so it spans
+# EVERY pool regardless of cwd. Complements wtrm.
 #   treehouse-orphans        list orphaned leases
 #   treehouse-orphans -r     return them (treehouse return --force)
 treehouse-orphans() {
   command -v jq >/dev/null 2>&1 || { echo "treehouse-orphans: needs jq"; return 1; }
   local return_them=0
   [[ "$1" == "-r" || "$1" == "--return" ]] && return_them=1
-  local panes tabs mux="${MUX:-$HOME/.local/bin/mux/mux}"
-  if ! panes="$("$mux" pane-cwds --all-muxes)" || ! tabs="$("$mux" tabs --all-muxes)"; then
+  local panes mux="${MUX:-$HOME/.local/bin/mux/mux}"
+  if ! panes="$("$mux" pane-cwds --all-muxes)"; then
     echo "treehouse-orphans: multiplexer listing failed; keeping all leases" >&2
     return 1
   fi
