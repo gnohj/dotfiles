@@ -1,4 +1,4 @@
--- Session entries on Rex: the ctrl+t sesh picker, and one palette action per entries.toml entry.
+-- Session entries on Rex: the cmd+k sesh picker, and one palette action per entries.toml entry.
 local c = require("common")
 local sessions = require("sessions")
 
