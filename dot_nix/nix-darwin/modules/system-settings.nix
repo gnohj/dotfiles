@@ -200,7 +200,7 @@ in
       "Workspace.tabIconColorMode" = "activePanes";
       "Workspace.tabIconCount" = 3;
       "Workspace.tabIconTintMode" = "off";
-      "Workspace.lastTabCloseBehavior" = "keepSession";
+      "Workspace.lastTabCloseBehavior" = "closeSession";
       "Workspace.terminalFontName" = "JetBrainsMono Nerd Font Mono";
       "Workspace.terminalFontPointSize" = 14.5;
       "Workspace.terminalFontSmoothing" = false;
