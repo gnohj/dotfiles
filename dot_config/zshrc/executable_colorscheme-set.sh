@@ -2427,6 +2427,17 @@ EOF
   echo "tuxedo theme updated at '$tuxedo_theme_file'."
 }
 
+# Backgrounded and silenced: a hung Infinitary holds the command's curl for up to two minutes.
+notify_infinitary() {
+  local axi theme
+  axi="$(command -v infinitary-axi)" || axi=/Applications/Infinitary.app/Contents/Resources/axi-bin/infinitary-axi
+  [ -x "$axi" ] || return 0
+  theme="$(readlink "$active_file")" || theme="$colorscheme_profile"
+  theme="${theme##*/}"
+  theme="${theme%.sh}"
+  "$axi" note --source colorscheme-set "terminal-theme-switched theme=${theme%-colors} background=$gnohj_color10 text=$gnohj_text accent=$gnohj_color04 attention=$gnohj_color24 danger=$gnohj_color11 activity=$gnohj_color02" >/dev/null 2>&1 &
+}
+
 # Omarchy: skip the generators it has its own theme file for, but still emit the behaviour-bearing configs and every surface it themes nothing for.
 if [ "$OMARCHY_OWNS_THEME" = 1 ]; then
   [ "$preview_only" = 0 ] || error "Omarchy owns theming here; nothing to preview."
@@ -2548,3 +2559,6 @@ fi
 if [ -n "$wallpaper" ] && [ -x "$HOME/.local/bin/wallpaper-apply" ]; then
   "$HOME/.local/bin/wallpaper-apply" "$wallpaper"
 fi
+
+# Last, so only a finished switch notifies Infinitary.
+full notify_infinitary
