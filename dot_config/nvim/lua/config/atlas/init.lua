@@ -14,11 +14,6 @@ local function jira_provider()
   }
 end
 
-local review_paths = {
-  ["iheartradio/web"] = "~/Developer/web/review/",
-  ["iheartradio/inferno-monorepo"] = "~/Developer/inferno/review/",
-}
-
 local function current_pr()
   local item = require("atlas.pulls.ui.dashboard.navigation").current_item()
   local pr = type(item) == "table" and item.pr
@@ -1071,7 +1066,6 @@ function M.opts()
       },
     },
     pulls = {
-      repo_config = { paths = review_paths },
       github = {
         views = {
           {

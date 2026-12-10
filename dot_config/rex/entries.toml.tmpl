@@ -81,16 +81,6 @@ alias = "ii"
 alias_auto_connect = true
 {{ end }}
 
-[[session]]
-name = "inferno/review"
-path = "~/Developer/inferno/review"
-alias = "ir"
-alias_auto_connect = true
-startup_command = "ghd"
-autostart = "true"
-{{- if eq .chezmoi.os "darwin" }}
-rex_host = "Dev Box"
-{{- end }}
 {{ if eq .chezmoi.os "darwin" }}
 [[session]]
 name = "second_brain"
@@ -137,17 +127,6 @@ path = "~/Developer/web/infinitary"
 alias = "wi"
 alias_auto_connect = true
 {{ end }}
-
-[[session]]
-name = "web/review"
-path = "~/Developer/web/review"
-alias = "wr"
-alias_auto_connect = true
-startup_command = "ghd"
-autostart = "true"
-{{- if eq .chezmoi.os "darwin" }}
-rex_host = "Dev Box"
-{{- end }}
 
 [[session]]
 name = "jira"
