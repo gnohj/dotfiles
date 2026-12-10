@@ -106,31 +106,6 @@ function M.setup()
     end,
   }
 
-  -- Todo pane chat: a small popup to send firstmate context about one board item; Enter sends, the popup closes.
-  rex.action{
-    name = "fm_chat",
-    title = "Firstmate Chat About an Item",
-    category = "Tools",
-    args = { title = "string", ref = "string?", qid = "string?" },
-    run = function(ctx, args)
-      local run = '"$HOME/.local/bin/fm-todo-chat" "$1" "$2" "$3"; "${REX_BIN_DIR:+$REX_BIN_DIR/}rex" do -s "${REX_SESSION:-$REX_BLOCK}" -b "$REX_BLOCK" popup_return source="$0" >/dev/null 2>&1'
-      c.popup(ctx, 0.16, 0.18, { "/bin/sh", "-c", run, ctx.block_id, args.title, args.ref or "", args.qid or "" }, { label = "fm-chat" })
-    end,
-  }
-
-  -- Firstmate's Todo board beside its pane, at fm-todo's held width; focuses the board when it is already open.
-  rex.action{
-    name = "fm_todo_open",
-    title = "Firstmate: Open Todo Board",
-    description = "The fm-todo board in a pane right of the firstmate session's pane.",
-    category = "Firstmate",
-    keywords = "firstmate fm todo board rexpad tasks prs tickets pane",
-    run = function(ctx, args)
-      local run = [[PATH="${REX_BIN_DIR:+$REX_BIN_DIR:}$PATH"; f="${XDG_STATE_HOME:-$HOME/.local/state}/rexpad/firstmate.viewer"; before=$(cat "$f" 2>/dev/null); after=$("$HOME/.local/bin/fm-todo" show) || exit 1; if [ -n "$before" ] && [ "$before" = "$after" ]; then rex focus -s "${after%% *}" "${after#* }"; else "$HOME/.local/bin/fm-todo" refresh; fi]]
-      c.fail(select(2, rex.exec.start({ "/bin/zsh", "-lc", run }, { detach = true, env = c.REX_ENV })))
-    end,
-  }
-
   -- A popup calls this when its program quits on its own; skipped once focus has left the popup.
   rex.action{
     name = "popup_return",

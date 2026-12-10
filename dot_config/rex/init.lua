@@ -18,7 +18,6 @@ if rex.set then
   rex.set("resume.trust.tuxedo", { command = { "tuxedo" }, detect = true })
   rex.set("resume.trust.kb", { command = { "kb", "--resume", rex.match.uuid } })
   rex.set("resume.trust.gh-dash", { command = { "gh-dash" }, detect = true })
-  rex.set("resume.trust.fm-todo", { command = { "fm-todo", "view" } })
   rex.set("resume.trust.hermes-container", { command = { "hermes-container" } })
   rex.set("resume.trust.mdd", { command = { "mdd", rex.match.under("~") } })
   rex.set("resume.trust.dev", { command = { "dev" }, dir = "~/Developer" })

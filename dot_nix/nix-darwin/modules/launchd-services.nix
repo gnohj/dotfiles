@@ -358,28 +358,6 @@ in
       };
     };
 
-    # Labels firstmate worker tabs with glyph and model/effort; macOS twin of the Linux fm-rex-labels.timer.
-    fm-rex-labels = {
-      serviceConfig = {
-        ProgramArguments = [
-          "/bin/bash"
-          "-c"
-          ''
-            mkdir -p ${homeDir}/.logs/fm-rex-labels
-            PATH="$(dirname "$(${homeDir}/.local/bin/rex-app --cli)"):$PATH"
-            exec /usr/bin/python3 ${homeDir}/.local/bin/fm-rex-labels
-          ''
-        ];
-        StartInterval = 30;
-        RunAtLoad = true;
-        EnvironmentVariables = {
-          PATH = daemonPath;
-        };
-        StandardOutPath = "${homeDir}/.logs/fm-rex-labels/launchagent.out.log";
-        StandardErrorPath = "${homeDir}/.logs/fm-rex-labels/launchagent.err.log";
-      };
-    };
-
     # Builds yesterday's resource report (Mac + dev-box) into the Lavish Library; RunAtLoad catches up days missed while the Mac was off.
     resource-report = {
       serviceConfig = {
@@ -478,34 +456,7 @@ in
       };
     };
 
-    # Redraws the firstmate Todo pane when the Lavish Library rewrites its PR, ticket, CI or review-queue files, and each minute for the mates' live state; a no-op with no pane open.
-    fm-todo-refresh = {
-      serviceConfig = {
-        ProgramArguments = [
-          "/bin/bash"
-          "-c"
-          ''
-            mkdir -p ${homeDir}/.logs/fm-todo-refresh
-            exec ${homeDir}/.local/bin/fm-todo refresh
-          ''
-        ];
-        WatchPaths = [
-          "${homeDir}/.local/state/lavish-library/my-prs.json"
-          "${homeDir}/.local/state/lavish-library/my-tickets.json"
-          "${homeDir}/.local/state/lavish-library/pr-status.json"
-          "${homeDir}/.local/state/lavish-library/catalog.json"
-        ];
-        StartInterval = 60;
-        ThrottleInterval = 10;
-        EnvironmentVariables = {
-          PATH = "${homeDir}/.local/bin:${daemonPath}";
-        };
-        StandardOutPath = "${homeDir}/.logs/fm-todo-refresh/launchagent.out.log";
-        StandardErrorPath = "${homeDir}/.logs/fm-todo-refresh/launchagent.err.log";
-      };
-    };
-
-    # Todo pane Inbox sources - every 10 min runs whatever is due: the Slack sweep (hourly, 9-19 weekdays) and the standup draft (weekdays 23:00).
+    # Slack sweep (hourly, 9-19 weekdays) that sends asks to Infinitary, and the standup draft (weekdays 23:00); runs every 10 min.
     fm-inbox-tick = {
       serviceConfig = {
         ProgramArguments = [

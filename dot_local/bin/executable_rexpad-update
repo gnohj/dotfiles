@@ -79,5 +79,5 @@ go test ./... >/dev/null 2>&1 || fail "tests fail on $(git rev-parse --short HEA
 go build -o "$bin.new" . && mv -f "$bin.new" "$bin" || fail "build failed; binary left as is"
 mkdir -p "$(dirname "$stamp")"
 git rev-parse HEAD >"$stamp"
-printf '   rebuilt on upstream %s; reopen the Todo pane with: fm-todo hide && fm-todo show\n' "$(git rev-parse --short origin/main)"
+printf '   rebuilt on upstream %s\n' "$(git rev-parse --short origin/main)"
 check_series

@@ -372,3 +372,16 @@ scripts/open-tmux-attach.sh
 
 # Firstmate v1 retired for Infinitary: its supervision-loop alarm goes with it.
 .local/bin/fm-loop-alarm
+
+# Rex Todo pane (fm-todo) and the Firstmate v1 tab labeller retired; Slack still reaches Infinitary through fm-inbox.
+.local/bin/fm-todo
+.local/bin/fm-todo-board
+.local/bin/fm-todo-chat
+.local/bin/fm-todo-open
+.local/bin/fm-todo-stop-check
+.local/bin/fm_todo_ask.py
+.local/bin/fm_todo_action.py
+.local/bin/fm-rex-labels
+.config/systemd/user/fm-rex-labels.service
+.config/systemd/user/fm-rex-labels.timer
+.config/hunk/extensions/fm-notes.ts

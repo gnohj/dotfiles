@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The Todo pane's Slack sweep and standup draft: headless work-account Claude runs that write JSON the Inbox reads.
+"""Slack sweep that sends new asks to Infinitary, and the standup draft: headless work-account Claude runs.
 
   fm-inbox tick               launchd: run whatever is due (Slack sweep, standup draft)
   fm-inbox slack [--force]    sweep DMs and @-mentions now
@@ -34,7 +34,7 @@ STANDUP_HOURS = [int(h) for h in os.environ.get("FM_INBOX_STANDUP_HOURS", "23").
 CUTOVER = 18
 DAY = 86400
 
-# The Todo pane's opener and launchd start this with a bare PATH; the claude wrapper needs claude-account beside it, and gh and mise.
+# launchd starts this with a bare PATH; the claude wrapper needs claude-account beside it, and gh and mise.
 _extra = [os.path.join(HOME, ".local/bin"), os.path.join(HOME, ".nix-profile/bin"), os.path.join(HOME, ".local/share/mise/shims"),
           "/run/current-system/sw/bin", "/opt/homebrew/bin"]
 os.environ["PATH"] = ":".join(dict.fromkeys(_extra + os.environ.get("PATH", "/usr/bin:/bin").split(":")))
@@ -93,11 +93,6 @@ def locked(name):
     except OSError:
         os.close(fd)
         return None
-
-
-def refresh():
-    subprocess.Popen([os.path.join(HOME, ".local/bin/fm-todo"), "refresh"], stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL, start_new_session=True)
 
 
 def claude(prompt, tools, schema, model, budget, timeout):
@@ -257,7 +252,6 @@ def slack(force=False):
     st, now = slack_state(), int(time.time())
     st["status"] = {**st["status"], "running": True, "started": now}
     save(SLACK_FILE, st)
-    refresh()
     try:
         out, cost = claude(slack_prompt(st, now), SLACK_TOOLS, SLACK_SCHEMA, os.environ.get("FM_INBOX_SLACK_MODEL", "sonnet"), "1", 600)
         st = slack_state()
@@ -274,7 +268,6 @@ def slack(force=False):
         log(f"slack failed: {e}")
     st["status"].pop("running", None)
     save(SLACK_FILE, st)
-    refresh()
 
 
 def slack_act(op, link):
@@ -294,7 +287,6 @@ def slack_act(op, link):
             x.update(ticked=False, ticked_at=None, by=None)
             st["handled"] = [h for h in st["handled"] if h["permalink"] != link]
     save(SLACK_FILE, st)
-    refresh()
 
 
 def slack_due(now):
@@ -434,7 +426,6 @@ def standup(force=False):
         return
     st.update(running=True, started=now)
     save(STANDUP_FILE, st)
-    refresh()
     try:
         out, cost = claude(standup_prompt(win, gather(win)), JIRA_TOOLS + SLACK_TOOLS[:3], STANDUP_SCHEMA,
                            os.environ.get("FM_INBOX_STANDUP_MODEL", "sonnet"), "1", 420)
@@ -448,7 +439,6 @@ def standup(force=False):
         log(f"standup failed: {e}")
     st.pop("running", None)
     save(STANDUP_FILE, st)
-    refresh()
 
 
 def edited(st):

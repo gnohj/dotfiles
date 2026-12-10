@@ -1,19 +1,5 @@
 #!/usr/bin/env bash
-# treehouse post_create hook — prep a freshly provisioned/reset pool worktree so
-# fm-todo PR checkouts and orchestrator `-e` agents get deps + env ready.
-#
-# Deliberately LEAN vs wt-setup (~/.local/bin/worktree): this does NOT create a
-# thread-state note, wire up Rex/pbcopy sessions, run codegen, fire
-# notifications, or kill windows — treehouse owns the pool-worktree lifecycle,
-# so all we want is a usable checkout. Just three things:
-#   1. copy .env files + .no-mistakes.yaml from the repo's main worktree (if missing here)
-#   2. pnpm install via install-deps.sh - backgrounded, and skipped for fm-open-*
-#      leases (fm-todo pr-open runs it after the PR checkout instead)
-#   3. register the path with zoxide
-#
-# treehouse runs this via `/bin/sh -c` in the worktree dir, routes our stdout to
-# stderr for `--lease` (keeping the leased path clean), and never fails `get` on
-# a non-zero hook — but we stay defensive regardless.
+# treehouse post_create hook (run via /bin/sh -c in the worktree): copy .env + .no-mistakes.yaml, background pnpm install, register with zoxide; deliberately leaner than wt-setup.
 
 set -uo pipefail
 export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:/run/current-system/sw/bin:/opt/homebrew/bin:$PATH"
@@ -98,13 +84,6 @@ if [ -n "$common" ]; then
   fi
 fi
 
-# 2 - install-deps.sh (shared with fm-todo pr-open); PR leases defer so it sees the PR's manifests.
-case "${TREEHOUSE_LEASE_HOLDER:-}" in
-  fm-open-*)
-    echo "PR lease (${TREEHOUSE_LEASE_HOLDER}) - deferring pnpm install to fm-todo pr-open"
-    ;;
-  *)
-    "$HOME/.config/treehouse/install-deps.sh" "$WT" || true
-    ;;
-esac
+# 2 - install-deps.sh
+"$HOME/.config/treehouse/install-deps.sh" "$WT" || true
 exit 0
