@@ -479,7 +479,10 @@ def ci_failing_since(status, mine):
 def stalled_fix(it, b):
     """Your own open PR, not a draft, with review threads open or CI failing past the grace period, no fix sent, and nobody working on it."""
     pr = it["pr"]
-    if pr not in b.my_prs or it.get("draft") or b.states.get(it["task"].get("block", "")) == "working":
+    if pr not in b.my_prs or b.states.get(it["task"].get("block", "")) == "working":
+        return False
+    st, mine = b.status.get(pr, {}), b.my_prs[pr]
+    if st.get("state", "open") != "open" or st.get("is_draft") or mine.get("draft"):
         return False
     if b.handoffs.get(re.sub(r"[^A-Za-z0-9._-]", "_", pr), ""):
         return False
@@ -724,7 +727,7 @@ def my_pr_items(out, b):
             refs=([ticket_link(key)] if key else []) + bits[:1], chips=problems(bits[1:]) + (["{{draft:magenta.}}"] if draft else []),
             action=action, task=task, pr=name, key=key, owner=b.owner_of(key, name, repo_label(repo)), qid=f"pr:{name}",
             draft=draft, chat=(title, " · ".join(x for x in (key, f"PR #{number}") if x)))
-        stalled = not draft and stalled_fix(it, b)
+        stalled = stalled_fix(it, b)
         if stalled:
             it["lines"].append(stalled_why(it, b))
         out["needs" if stalled else "prs"].append(it)
