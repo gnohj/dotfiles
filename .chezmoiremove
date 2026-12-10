@@ -369,3 +369,6 @@ scripts/open-tmux-attach.sh
 .local/bin/lavish-quick-review
 .config/systemd/user/review-settle.service
 .config/systemd/user/review-settle.timer
+
+# Firstmate v1 retired for Infinitary: its supervision-loop alarm goes with it.
+.local/bin/fm-loop-alarm
