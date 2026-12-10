@@ -11,7 +11,7 @@ local function dev_windows(dir, startup)
 end
 
 -- Session glyphs: pinned names first, then 💻 home, 🌳 linked worktree, 🌿 repo, 📁 anything else.
-local NAME_GLYPHS = { jira = "🔷", github = "🐙", browser = "🌐", fm = "🚢", hermes = "🤖", tasks = "📝", home = c.HOME:match("^/Users/") and "🍎" or "🐧" }
+local NAME_GLYPHS = { jira = "🔷", github = "🐙", diffs = "🔍", browser = "🌐", fm = "🚢", hermes = "🤖", tasks = "📝", home = c.HOME:match("^/Users/") and "🍎" or "🐧" }
 
 local function session_glyph(name, dir)
   if NAME_GLYPHS[name] ~= nil then return NAME_GLYPHS[name] end
