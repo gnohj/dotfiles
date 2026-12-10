@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Multiplexer listing guards that wtrm and treehouse-orphans still rely on after the review scripts were retired.
+# Multiplexer listing guards that wtrm and treehouse-orphans rely on: a lease with a pane or a failed probe is kept, and a stopped multiplexer contributes nothing.
 import importlib.util
 import json
 import shutil

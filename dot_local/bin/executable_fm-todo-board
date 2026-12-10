@@ -155,6 +155,7 @@ class Board:
         self.my_prs = {f"{r['repo']}#{r['number']}": r for r in load("my-prs.json", []) if isinstance(r, dict)}
         status = load("pr-status.json", {})
         self.status, self.status_at = status.get("items", {}), status.get("updated")
+        self.ci_since = ci_failing_since(self.status, self.my_prs)
         # Firstmate's task record can miss its PR; the worktree's branch is the PR's head branch, so join on that too.
         by_branch = {}
         for pr, st in self.status.items():
@@ -235,6 +236,8 @@ class Board:
             parts.append(f"{{{{Approvals {marks}:{'green' if approvals >= needed else 'yellow'}.}}}}")
         draft = st.get("is_draft") or mine.get("draft")
         threads = mine.get("threads_awaiting") or 0
+        if threads:
+            parts.append(f"{{{{{threads} review thread{'s' if threads > 1 else ''}:yellow.}}}}")
         handoff = self.handoffs.get(re.sub(r"[^A-Za-z0-9._-]", "_", name), "")
         action = ""
         if st.get("state", "open") != "open" or draft:
@@ -447,7 +450,51 @@ def asks_question(it):
     return it["title"].rstrip().endswith("?") or any(d.rstrip().endswith("?") for d in it["details"])
 
 
+CI_FAIL_FILE = os.path.expanduser("~/.local/state/rexpad/firstmate.cifail.json")
+CI_GRACE = 15 * 60
 JIRA_GRACE = 15 * 60
+
+
+def ci_failing_since(status, mine):
+    """When each of your open PRs' CI was first seen failing, kept across redraws; a PR leaves once it stops failing."""
+    try:
+        with open(CI_FAIL_FILE) as f:
+            old = json.load(f)
+    except (OSError, ValueError):
+        old = {}
+    now = int(datetime.now().timestamp())
+    new = {pr: old.get(pr) or now for pr, st in status.items()
+           if pr in mine and st.get("state") == "open" and (st.get("checks") or {}).get("state") == "failing"}
+    if new != old:
+        try:
+            tmp = CI_FAIL_FILE + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(new, f)
+            os.replace(tmp, CI_FAIL_FILE)
+        except OSError:
+            pass
+    return new
+
+
+def stalled_fix(it, b):
+    """Your own open PR, not a draft, with review threads open or CI failing past the grace period, no fix sent, and nobody working on it."""
+    pr = it["pr"]
+    if pr not in b.my_prs or it.get("draft") or b.states.get(it["task"].get("block", "")) == "working":
+        return False
+    if b.handoffs.get(re.sub(r"[^A-Za-z0-9._-]", "_", pr), ""):
+        return False
+    if b.my_prs[pr].get("threads_awaiting"):
+        return True
+    since = b.ci_since.get(pr)
+    return since is not None and datetime.now().timestamp() - since >= CI_GRACE
+
+
+def stalled_why(it, b):
+    number = it["pr"].partition("#")[2]
+    threads = b.my_prs.get(it["pr"], {}).get("threads_awaiting") or 0
+    if threads:
+        return f"| {{{{needs you:yellow.}}}} {plural(str(threads), 'review thread')} open on #{number} and nobody is answering them"
+    return f"| {{{{needs you:yellow.}}}} CI on #{number} has been failing past the grace period and no fix was sent"
 
 
 def approvals_short(pr, b):
@@ -468,6 +515,9 @@ def place(it, lv, b):
     if level == "Done":
         it["done"] = True
         return "done"
+    if stalled_fix(it, b):
+        it["lines"].append(stalled_why(it, b))
+        return "needs"
     if level == "Blocked" or b.states.get(it["task"].get("block", "")) == "blocked":
         return "needs"
     short = approvals_short(it["pr"], b)
@@ -674,7 +724,10 @@ def my_pr_items(out, b):
             refs=([ticket_link(key)] if key else []) + bits[:1], chips=problems(bits[1:]) + (["{{draft:magenta.}}"] if draft else []),
             action=action, task=task, pr=name, key=key, owner=b.owner_of(key, name, repo_label(repo)), qid=f"pr:{name}",
             draft=draft, chat=(title, " · ".join(x for x in (key, f"PR #{number}") if x)))
-        out["prs"].append(it)
+        stalled = not draft and stalled_fix(it, b)
+        if stalled:
+            it["lines"].append(stalled_why(it, b))
+        out["needs" if stalled else "prs"].append(it)
     today = datetime.now().astimezone().date()
     for pr in b.merged:
         name = f"{pr.get('repo')}#{pr.get('number')}"
