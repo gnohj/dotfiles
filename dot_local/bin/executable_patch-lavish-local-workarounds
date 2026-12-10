@@ -14,28 +14,12 @@ python3 - "${files[@]}" <<'PY'
 from pathlib import Path
 import sys
 
-middleware_original = 'if (hasPresentOriginOrReferer(req) && !isSameOriginRequest(req, allowedHostnames, allowAnyHostname)) {'
-middleware_resume = 'const libraryResume = req.method === "POST" && /^\\/api\\/[a-f0-9]{16}\\/resume-review$/.test(req.path) && req.get("origin") === "null";\n    if (!libraryResume && hasPresentOriginOrReferer(req) && !isSameOriginRequest(req, allowedHostnames, allowAnyHostname)) {'
-middleware_remove = 'const libraryAction = req.method === "POST" && /^\\/api\\/[a-f0-9]{16}\\/(resume-review|remove-review-file)$/.test(req.path) && req.get("origin") === "null";\n    if (!libraryAction && hasPresentOriginOrReferer(req) && !isSameOriginRequest(req, allowedHostnames, allowAnyHostname)) {'
-middleware_key_actions = 'const libraryAction = req.method === "POST" && /^\\/api\\/[a-f0-9]{16}\\/(resume-review|remove-review-file|teardown-artifact)$/.test(req.path) && req.get("origin") === "null";\n    if (!libraryAction && hasPresentOriginOrReferer(req) && !isSameOriginRequest(req, allowedHostnames, allowAnyHostname)) {'
-middleware_favorite = 'const libraryAction = req.method === "POST" && (/^\\/api\\/[a-f0-9]{16}\\/(resume-review|remove-review-file|teardown-artifact)$/.test(req.path) || /^\\/api\\/library\\/[a-f0-9]{12}\\/favorite$/.test(req.path) || req.path === "/api/teardown-archived") && req.get("origin") === "null";\n    if (!libraryAction && hasPresentOriginOrReferer(req) && !isSameOriginRequest(req, allowedHostnames, allowAnyHostname)) {'
-middleware_bulk = 'const libraryAction = req.method === "POST" && (/^\\/api\\/[a-f0-9]{16}\\/(resume-review|remove-review-file|teardown-artifact)$/.test(req.path) || req.path === "/api/teardown-archived") && req.get("origin") === "null";\n    if (!libraryAction && hasPresentOriginOrReferer(req) && !isSameOriginRequest(req, allowedHostnames, allowAnyHostname)) {'
-middleware_actions = 'const libraryAction = req.method === "POST" && (/^\\/api\\/[a-f0-9]{16}\\/(resume-review|remove-review-file|teardown-artifact)$/.test(req.path) || req.path === "/api/teardown-archived" || req.path === "/api/refresh-library") && req.get("origin") === "null";\n    if (!libraryAction && hasPresentOriginOrReferer(req) && !isSameOriginRequest(req, allowedHostnames, allowAnyHostname)) {'
-session_route = '  app.post("/api/sessions", async (req, res, next) => {'
 session_open_original = '''      await watchSession(session, watchers, events, logEvent, reloadDebounceMs);
       res.json({
         key,
         file,
         url,
         status: "opened",'''
-session_open_connected_legacy = '''      await watchSession(session, watchers, events, logEvent, reloadDebounceMs);
-      const browserConnected = [...sseClients.values()].includes(key);
-      if (browserConnected) events.emit("reload", key);
-      res.json({
-        key,
-        file,
-        url,
-        status: browserConnected ? "connected" : "opened",'''
 session_open_connected = '''      await watchSession(session, watchers, events, logEvent, reloadDebounceMs);
       const browserConnected = [...liveEventClients.values()].includes(key);
       if (browserConnected) events.emit("reload", key);
@@ -44,96 +28,6 @@ session_open_connected = '''      await watchSession(session, watchers, events, 
         file,
         url,
         status: browserConnected ? "connected" : "opened",'''
-refresh_route = r'''  app.post("/api/refresh-library", async (_req, res, next) => {
-    try {
-      res.setHeader("access-control-allow-origin", "*");
-      const script = path8.join(os3.homedir(), "Developer/agents/shared/skills/lavish-library/library.py");
-      if (!existsSync3(script)) {
-        res.status(503).json({ state: "unavailable" });
-        return;
-      }
-      const result = spawnSync("python3", [script, "refresh"], { encoding: "utf8", timeout: 30000, env: { ...process.env } });
-      if (result.status !== 0) {
-        res.status(409).json({ state: "refused", error: String(result.stderr || "").trim().slice(0, 500) });
-        return;
-      }
-      res.json({ state: "refreshed" });
-    } catch (error) {
-      next(error);
-    }
-  });
-'''
-favorite_route = r'''  app.post("/api/library/:id/favorite", async (req, res, next) => {
-    try {
-      res.setHeader("access-control-allow-origin", "*");
-      const value = String(req.query.value || "");
-      if (!/^[a-f0-9]{12}$/.test(req.params.id) || !/^[01]$/.test(value)) {
-        res.status(400).json({ state: "invalid" });
-        return;
-      }
-      const script = path8.join(os3.homedir(), "Developer/agents/shared/skills/lavish-library/library.py");
-      if (!existsSync3(script)) {
-        res.status(503).json({ state: "unavailable" });
-        return;
-      }
-      const result = spawnSync("python3", [script, "favorite", req.params.id, value], { encoding: "utf8", timeout: 30000, env: { ...process.env } });
-      if (result.status !== 0) {
-        res.status(409).json({ state: "refused", error: String(result.stderr || "").trim().slice(0, 500) });
-        return;
-      }
-      res.json({ state: value === "1" ? "favorite" : "ordinary" });
-    } catch (error) {
-      next(error);
-    }
-  });
-'''
-bulk_teardown_route = r'''  app.post("/api/teardown-archived", async (_req, res, next) => {
-    try {
-      res.setHeader("access-control-allow-origin", "*");
-      const script = path8.join(os3.homedir(), "Developer/agents/shared/skills/lavish-library/library.py");
-      if (!existsSync3(script)) {
-        res.status(503).json({ state: "unavailable" });
-        return;
-      }
-      const child = spawn("python3", [script, "hide-archived"], { detached: true, stdio: "ignore", env: { ...process.env } });
-      child.on("error", (error) => logEvent?.(`archived teardown failed error=${error.message}`));
-      child.unref();
-      logEvent?.("archived teardown started");
-      res.status(202).json({ state: "tearing-down" });
-    } catch (error) {
-      next(error);
-    }
-  });
-'''
-teardown_route = r'''  app.post("/api/:key/teardown-artifact", async (req, res, next) => {
-    try {
-      res.setHeader("access-control-allow-origin", "*");
-      const session = await store.findByKey(req.params.key);
-      if (!session || !session.file) {
-        res.status(409).json({ state: "unavailable" });
-        return;
-      }
-      let helper = path8.join(os3.homedir(), ".local/bin/lavish-library-teardown");
-      let helperArgs = [session.file];
-      if (!existsSync3(helper)) {
-        const sourceHelper = path8.join(os3.homedir(), ".local/share/chezmoi/dot_local/bin/executable_lavish-library-teardown");
-        if (!existsSync3(sourceHelper)) {
-          res.status(503).json({ state: "unavailable" });
-          return;
-        }
-        helper = "/bin/bash";
-        helperArgs = [sourceHelper, session.file];
-      }
-      const child = spawn(helper, helperArgs, { detached: true, stdio: "ignore", env: { ...process.env } });
-      child.on("error", (error) => logEvent?.(`artifact teardown failed key=${session.key} error=${error.message}`));
-      child.unref();
-      logEvent?.(`artifact teardown started key=${session.key}`);
-      res.status(202).json({ state: "tearing-down" });
-    } catch (error) {
-      next(error);
-    }
-  });
-'''
 
 server_rules = (
     (session_open_original, session_open_connected, 'const browserConnected = [...liveEventClients.values()].includes(key);', False),
@@ -171,31 +65,6 @@ for value in sys.argv[1:]:
     path = Path(value)
     text = path.read_text()
     changed = False
-    if path.name in {"lavish-axi", "cli.mjs"}:
-        if session_open_connected_legacy in text:
-            text = text.replace(session_open_connected_legacy, session_open_connected)
-            changed = True
-        route_markers = (
-            '  app.get("/api/review-connections"',
-            '  app.post("/api/:key/resume-review"',
-            '  app.post("/api/:key/remove-review-file"',
-            '  app.post("/api/:key/teardown-artifact"',
-            '  app.post("/api/teardown-archived"',
-            '  app.post("/api/refresh-library"',
-            '  app.post("/api/library/:id/favorite"',
-        )
-        starts = [text.find(marker) for marker in route_markers if marker in text]
-        if starts:
-            start = min(starts)
-            end = text.find(session_route, start)
-            if end < 0:
-                raise SystemExit(f"patch-lavish-local-workarounds: cannot remove retired Library routes from {path}")
-            text = text[:start] + text[end:]
-            changed = True
-        for middleware in (middleware_actions, middleware_favorite, middleware_bulk, middleware_key_actions, middleware_remove, middleware_resume):
-            if middleware in text:
-                text = text.replace(middleware, middleware_original)
-                changed = True
     for old, new, marker, optional in rules[path.name]:
         if marker in text:
             continue
