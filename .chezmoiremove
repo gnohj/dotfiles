@@ -347,3 +347,25 @@ scripts/open-tmux-attach.sh
 
 # The tuxedo resume shim retired 2026-12-03: Rex detects a bare tuxedo itself (resume.trust detect).
 .local/bin/tuxedo
+
+# Review flow retired: the Needs review panel classifies and starts reviews now. The gh-dash review scripts, the review-lavish commands and the dev-box review-settle units go; run_once_before_retire-review-settle settles leases and disables the timer before these are removed.
+.config/gh-dash/auto-review.sh
+.config/gh-dash/review-dispatch.sh
+.config/gh-dash/review-dispatch.json
+.config/gh-dash/review-open.sh
+.config/gh-dash/review-devbox.sh
+.config/gh-dash/review-fanout.sh
+.config/gh-dash/review-finder-pi.sh
+.config/gh-dash/review-worktree.sh
+.config/gh-dash/review-mux.sh
+.config/gh-dash/review-poll-guard.sh
+.config/gh-dash/review-e2e-budget.sh
+.config/gh-dash/review-filter-bots.sh
+.config/gh-dash/review-claude-settings.json
+.local/bin/review-lavish-publish
+.local/bin/review-lavish-resume
+.local/bin/review-lavish-teardown
+.local/bin/review-lavish-remove-file
+.local/bin/lavish-quick-review
+.config/systemd/user/review-settle.service
+.config/systemd/user/review-settle.timer

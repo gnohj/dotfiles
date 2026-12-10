@@ -72,30 +72,6 @@ in
       };
     };
 
-    gh-auto-review = {
-      serviceConfig = {
-        ProgramArguments = [
-          "/bin/bash"
-          "-c"
-          ''
-            mkdir -p ${homeDir}/.logs/gh-auto-review
-            if [[ -e ${homeDir}/.local/state/baby-menu/disabled-schedules/org.nixos.gh-auto-review.disabled ]]; then
-              exit 0
-            fi
-            exec ${pkgs.bash}/bin/bash ${homeDir}/.config/gh-dash/auto-review.sh
-          ''
-        ];
-        StartInterval = 3600;
-        RunAtLoad = true;
-        EnvironmentVariables = {
-          PATH = daemonPath;
-          LANG = "en_US.UTF-8";
-        };
-        StandardOutPath = "${homeDir}/.logs/gh-auto-review/launchagent.out.log";
-        StandardErrorPath = "${homeDir}/.logs/gh-auto-review/launchagent.err.log";
-      };
-    };
-
     agentsview = {
       serviceConfig = {
         ProgramArguments = [
@@ -609,25 +585,6 @@ in
         RunAtLoad = true;
         StandardOutPath = "${homeDir}/.logs/axi-bridge-sweep/launchagent.out.log";
         StandardErrorPath = "${homeDir}/.logs/axi-bridge-sweep/launchagent.err.log";
-      };
-    };
-
-    # Frees review worktree leases once GitHub shows the review finished and nothing runs in them.
-    review-settle = {
-      serviceConfig = {
-        ProgramArguments = [
-          "/bin/bash"
-          "-c"
-          ''
-            mkdir -p ${homeDir}/.logs/review-settle
-            export PATH="${homeDir}/.local/bin:/opt/homebrew/bin:/run/current-system/sw/bin:${homeDir}/.local/share/mise/shims:/usr/bin:/bin:/usr/sbin"
-            exec /bin/bash ${homeDir}/.config/gh-dash/review-worktree.sh settle
-          ''
-        ];
-        StartInterval = 900;
-        RunAtLoad = true;
-        StandardOutPath = "${homeDir}/.logs/review-settle/launchagent.out.log";
-        StandardErrorPath = "${homeDir}/.logs/review-settle/launchagent.err.log";
       };
     };
 

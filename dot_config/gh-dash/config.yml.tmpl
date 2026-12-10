@@ -61,34 +61,10 @@ defaults:
 # Every window is spawned via ~/.local/bin/mux/mux window, which opens a Rex tab.
 keybindings:
   prs:
-    - key: M
-      name: 🤖 Review PR - Lavish agent review on this machine
-      command: >
-        nohup bash $HOME/.config/gh-dash/review-open.sh full {{.PrNumber}} {{.RepoName}} {{.RepoPath}} </dev/null >/dev/null 2>&1 &
-    - key: Z
-      name: 🛰️ Review PR - Lavish agent review on the dev box
-      command: >
-        nohup bash $HOME/.config/gh-dash/review-devbox.sh full {{.PrNumber}} {{.RepoName}} </dev/null >/dev/null 2>&1 &
-    - key: D
-      name: 🔀 Open PR Diff in hunk (agent notes)
-      command: >
-        nohup bash $HOME/.config/gh-dash/review-open.sh diff {{.PrNumber}} {{.RepoName}} {{.RepoPath}} </dev/null >/dev/null 2>&1 &
-    - key: A
-      name: 🤖 Run Claude /review on PR
-      command: >
-        nohup bash $HOME/.config/gh-dash/review-open.sh claude {{.PrNumber}} {{.RepoName}} {{.RepoPath}} </dev/null >/dev/null 2>&1 &
-    - key: F
-      name: 🔎 Fan-out review - sealed Opus + gpt, merged onto one Lavish page
-      command: >
-        nohup bash $HOME/.config/gh-dash/review-open.sh fan {{.PrNumber}} {{.RepoName}} {{.RepoPath}} </dev/null >/dev/null 2>&1 &
     - key: v # Overrides the built-in approve, which always opens a comment prompt; prApproveComment only blanks its prefill.
       name: ✅ Approve (no comment prompt)
       command: >
         env -u GH_TOKEN -u GITHUB_TOKEN gh pr review {{.PrNumber}} --repo {{.RepoName}} --approve
-    - key: R # Reclaim idle TREEHOUSE review-pool slots only (leased ~/.treehouse worktrees whose review windows are closed). Does NOT touch your personal git worktrees.
-      name: 🧹 Reclaim idle treehouse review slots (pool only, not personal worktrees)
-      command: >
-        nohup bash $HOME/.config/gh-dash/review-worktree.sh reclaim </dev/null >/dev/null 2>&1 &
 repoPaths:
   gnohj/*: ~/Developer/*
   iheartradio/*: ~/Developer/*

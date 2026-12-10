@@ -8,7 +8,7 @@
 # so all we want is a usable checkout. Just three things:
 #   1. copy .env files + .no-mistakes.yaml from the repo's main worktree (if missing here)
 #   2. pnpm install via install-deps.sh - backgrounded, and skipped for review-*
-#      leases (review-open.sh runs it after the PR checkout instead)
+#      leases (fm-todo pr-open runs it after the PR checkout instead)
 #   3. register the path with zoxide
 #
 # treehouse runs this via `/bin/sh -c` in the worktree dir, routes our stdout to
@@ -98,10 +98,10 @@ if [ -n "$common" ]; then
   fi
 fi
 
-# 2 - install-deps.sh (shared with review-open.sh); review leases defer so it sees the PR's manifests.
+# 2 - install-deps.sh (shared with fm-todo pr-open); review leases defer so it sees the PR's manifests.
 case "${TREEHOUSE_LEASE_HOLDER:-}" in
   review-* | fm-open-*)
-    echo "review lease (${TREEHOUSE_LEASE_HOLDER}) - deferring pnpm install to review-open.sh / fm-todo pr-open"
+    echo "review lease (${TREEHOUSE_LEASE_HOLDER}) - deferring pnpm install to fm-todo pr-open"
     ;;
   *)
     "$HOME/.config/treehouse/install-deps.sh" "$WT" || true

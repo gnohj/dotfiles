@@ -923,6 +923,11 @@ ghe() {
 # RTK token savings graph
 alias rtkg='rtk gain --graph'
 
+# Drops bot-authored PRs (renovate, dependabot, changesets and the like) from a gh search result.
+ghpr_drop_bots() {
+  jq '[.[] | select((.author.login // "" | ascii_downcase | sub("\\[bot\\]$"; "")) as $a | ["renovate", "dependabot", "github-actions", "changesets", "changeset-bot", "greenkeeper", "snyk-bot", "imgbot", "codecov", "allcontributors", "semantic-release-bot", "release-please"] | index($a) | not)]'
+}
+
 # GitHub PR summary (filter out bots: renovate, dependabot, changesets, etc.)
 ghpr() {
   local red='\033[1;31m'
@@ -930,18 +935,17 @@ ghpr() {
   local cyan='\033[1;36m'
   local reset='\033[0m'
 
-  local bot_filter="$HOME/.config/gh-dash/review-filter-bots.sh"
   local format_prs='jq -r ".[] | \"\(.repository.nameWithOwner | split(\"/\")[1]) #\(.number) - \(.title) (\(.author.login))\"" | sort'
 
   # My open PRs
-  local my_prs=$(env -u GH_TOKEN -u GITHUB_TOKEN gh search prs --author=@me --state=open --json author,number,title,repository 2>/dev/null | "$bot_filter")
+  local my_prs=$(env -u GH_TOKEN -u GITHUB_TOKEN gh search prs --author=@me --state=open --json author,number,title,repository 2>/dev/null | ghpr_drop_bots)
   local my_count=$(echo "$my_prs" | jq 'length')
   echo "${red}📝 My Open PRs: ${my_count}${reset}"
   [[ "$my_count" -gt 0 ]] && echo "$my_prs" | eval "$format_prs"
   echo ""
 
   # PRs requesting my review
-  local review_prs=$(env -u GH_TOKEN -u GITHUB_TOKEN gh search prs --review-requested=@me --state=open --json author,number,title,repository 2>/dev/null | "$bot_filter")
+  local review_prs=$(env -u GH_TOKEN -u GITHUB_TOKEN gh search prs --review-requested=@me --state=open --json author,number,title,repository 2>/dev/null | ghpr_drop_bots)
   local review_count=$(echo "$review_prs" | jq 'length')
   echo "${yellow}👀 PRs Requesting Review: ${review_count}${reset}"
   [[ "$review_count" -gt 0 ]] && echo "$review_prs" | eval "$format_prs"
@@ -1463,34 +1467,15 @@ treehouse-orphans() {
     if printf '%s\n' "$panes" | awk -v w="$wt" '$0==w||index($0,w"/")==1{f=1}END{exit f?0:1}'; then
       continue
     fi
-    case "$holder" in
-      review-*)
-        if printf '%s\n' "$tabs" | cut -f2- | grep -qE "#${holder#review-}([^0-9]|$)"; then
-          continue
-        fi
-        ;;
-    esac
     found=1
     procs=$(lsof -d cwd -Fn 2>/dev/null | grep -c "^n${wt}" || true)
     printf '🌲 %-26s %s  (leased %s, %s zombie proc)\n' "$holder" "$wt" "${since%%T*}" "${procs:-0}"
     if (( return_them )); then
-      case "$holder" in
-        review-*)
-          # gh-dash review lease → its own release also ends the page, browser and tabs.
-          if "$HOME/.config/gh-dash/review-worktree.sh" release "${holder#review-}" >/dev/null 2>&1; then
-            echo "   ↳ released"
-          else
-            echo "   ↳ release failed"
-          fi
-          ;;
-        *)
-          if ( cd "$wt" 2>/dev/null && treehouse return "$wt" --force ) >/dev/null 2>&1; then
-            echo "   ↳ returned"
-          else
-            echo "   ↳ return failed — try: treehouse return \"$wt\" --force"
-          fi
-          ;;
-      esac
+      if ( cd "$wt" 2>/dev/null && treehouse return "$wt" --force ) >/dev/null 2>&1; then
+        echo "   ↳ returned"
+      else
+        echo "   ↳ return failed — try: treehouse return \"$wt\" --force"
+      fi
     fi
   done < <(find "$HOME/.treehouse" -maxdepth 2 -name treehouse-state.json 2>/dev/null \
     -exec jq -r '.worktrees[]? | select(.leased==true) | "\(.path)\t\(.lease_holder // "?")\t\(.leased_at // "?")"' {} + 2>/dev/null)

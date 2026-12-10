@@ -3,10 +3,10 @@
 # worktree. Extracted from post-create.sh so BOTH callers share one copy:
 #
 #   post-create.sh   non-review leases (agents), right after the master reset
-#   review-open.sh   gh-dash `M` reviews, AFTER `checkout --detach origin/$HEAD`
+#   fm-todo pr-open  Hunk reviews of a PR, AFTER `checkout --detach <sha>`
 #
 # The split exists because treehouse resets a slot to the default branch and runs
-# post_create BEFORE review-open.sh checks out the PR head. Installing at hook
+# post_create BEFORE fm-todo pr-open checks out the PR head. Installing at hook
 # time would resolve master's manifests and then have package.json/pnpm-lock.yaml
 # swapped underneath it — wrong node_modules for the PR, plus a spurious
 # --frozen-lockfile mismatch. Review leases therefore defer to this script.

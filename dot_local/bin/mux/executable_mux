@@ -73,7 +73,7 @@ origin_workspace() {
   esac
 }
 
-# Rex stopped exporting REX_SESSION in preview.23; one set explicitly (review-mux) still wins.
+# Rex stopped exporting REX_SESSION in preview.23; one set explicitly still wins.
 rex_session_id() {
   [ -n "${REX_SESSION:-}" ] && { printf '%s' "$REX_SESSION"; return 0; }
   [ -n "${REX_BLOCK:-}" ] || return 0

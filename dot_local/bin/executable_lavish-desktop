@@ -102,7 +102,7 @@ fi
 
 printf '%s%s%s\n' "${out%%"$local_url"*}" "$url" "${out#*"$local_url"}"
 
-# LAVISH_DESKTOP_BACKGROUND=1 lands the page without foregrounding the browser, for an unattended caller (a gh-dash review). Relayed to to-desktop too.
+# LAVISH_DESKTOP_BACKGROUND=1 lands the page without foregrounding the browser, for an unattended caller. Relayed to to-desktop too.
 [ "${LAVISH_DESKTOP_BACKGROUND:-}" = 1 ] && export TO_DESKTOP_BACKGROUND=1
 
 # Branched on uname, not `command -v open`: util-linux ships an unrelated `open`, so probing by name picks the wrong binary.

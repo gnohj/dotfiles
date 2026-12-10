@@ -127,8 +127,8 @@ worktree_risks() {
 }
 
 worktree_available() {
-  local wt="$1" panes tabs path pr mux="${MUX:-$HOME/.local/bin/mux/mux}"
-  if ! panes="$("$mux" pane-cwds --all-muxes)" || ! tabs="$("$mux" tabs --all-muxes)"; then
+  local wt="$1" panes mux="${MUX:-$HOME/.local/bin/mux/mux}"
+  if ! panes="$("$mux" pane-cwds --all-muxes)"; then
     echo "  ✗ refusing: multiplexer listing failed" >&2
     return 1
   fi
@@ -136,13 +136,6 @@ worktree_available() {
     echo "  ✗ refusing: an open multiplexer pane uses $wt" >&2
     return 1
   fi
-  while IFS=$'\t' read -r pr path _; do
-    [ "$path" = "$wt" ] || continue
-    if printf '%s\n' "$tabs" | cut -f2- | grep -qE "#${pr}([^0-9]|$)"; then
-      echo "  ✗ refusing: review #$pr still has an open multiplexer tab" >&2
-      return 1
-    fi
-  done < <("$HOME/.config/gh-dash/review-worktree.sh" leases 2>/dev/null)
 }
 
 # A branch with no ticket key gets a thread file named after its folder, which the ticket path below never removes.
@@ -313,29 +306,8 @@ run_direct() {
   done
 }
 
-# Also reclaim idle gh-dash review slots (separate treehouse pool trees wtrm never deletes), grace-guarded.
-reclaim_review_slots() {
-  local rw="$HOME/.config/gh-dash/review-worktree.sh"
-  [ -x "$rw" ] || return 0
-  local before after freed
-  before=$("$rw" leases 2>/dev/null | wc -l | tr -d ' ')
-  [ "${before:-0}" -eq 0 ] && return 0
-  "$rw" reclaim >/dev/null 2>&1 || true
-  # The return is detached, so give it a moment before counting what is still held.
-  sleep 3
-  after=$("$rw" leases 2>/dev/null | wc -l | tr -d ' ')
-  freed=$((before - after))
-  if [ "$freed" -gt 0 ]; then
-    echo "🌲 reclaimed $freed idle review worktree slot(s); ${after} still leased (active)"
-  elif [ "${after:-0}" -gt 0 ]; then
-    echo "🌲 ${after} review worktree slot(s) still leased & active — close their windows then rerun, or press R in gh-dash"
-  fi
-}
-
 if [ $# -eq 0 ]; then
   run_picker
 else
   run_direct "$(list_worktrees)" "$@"
 fi
-
-reclaim_review_slots

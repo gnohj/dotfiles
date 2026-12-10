@@ -19,13 +19,6 @@ local review_paths = {
   ["iheartradio/inferno-monorepo"] = "~/Developer/inferno/review/",
 }
 
-local review_keys = {
-  { "M", "full", "Lavish review on this machine" },
-  { "Z", "full", "Lavish review on the dev box", true },
-  { "D", "diff", "Diff in hunk + agent notes" },
-  { "C", "claude", "Claude /review" },
-}
-
 local function current_pr()
   local item = require("atlas.pulls.ui.dashboard.navigation").current_item()
   local pr = type(item) == "table" and item.pr
@@ -34,26 +27,6 @@ local function current_pr()
     return nil
   end
   return pr
-end
-
-local function repo_path(repo)
-  local path = review_paths[repo] or ("~/Developer/" .. repo:match("[^/]+$"))
-  return vim.fn.expand(path)
-end
-
-local function review_open(mode, label, devbox)
-  local pr = current_pr()
-  if not pr then
-    return
-  end
-  local name = devbox and "review-devbox.sh" or "review-open.sh"
-  local script = vim.fn.expand("~/.config/gh-dash/" .. name)
-  local args = { "bash", script, mode, tostring(pr.id), pr.repo_full_name }
-  if not devbox then
-    table.insert(args, repo_path(pr.repo_full_name))
-  end
-  vim.system(args, { detach = true })
-  vim.notify(string.format("Starting %s for #%s", label, pr.id))
 end
 
 local function approve()
@@ -72,12 +45,6 @@ local function approve()
       )
     end)
   end)
-end
-
-local function reclaim()
-  local script = vim.fn.expand("~/.config/gh-dash/review-worktree.sh")
-  vim.system({ "bash", script, "reclaim" }, { detach = true })
-  vim.notify("Reclaiming idle treehouse review slots")
 end
 
 local function pr_jira_key(pr)
@@ -727,19 +694,9 @@ local function dashboard_items()
       end,
     },
   }
-  for _, k in ipairs(review_keys) do
-    table.insert(items, {
-      key = k[1],
-      desc = k[3],
-      callback = function()
-        review_open(k[2], k[3], k[4])
-      end,
-    })
-  end
   vim.list_extend(items, {
     open_links(),
     { key = "v", desc = "Approve PR", callback = approve },
-    { key = "gX", desc = "Reclaim idle review slots", callback = reclaim },
     jump_counterpart(),
     {
       key = "gJ",
