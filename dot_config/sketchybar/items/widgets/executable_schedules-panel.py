@@ -28,13 +28,11 @@ AI_LABELS = set()
 AI_COMMAND_RE = re.compile(r"(^|/)(claude|pi|ollama|llm)(\s|$)")
 KNOWN_NAMES = {
     "org.nixos.agentsview": "AgentsView",
-    "org.nixos.billing-watch": "Claude billing watch",
     "org.nixos.claude-cost-refresh": "Claude cost refresh",
     "org.nixos.github-auto-push": "GitHub auto push",
     "org.nixos.log-cleanup": "Log cleanup",
     "org.nixos.sb-audit-reminder": "Vault audit reminder",
-    "org.nixos.resource-report": "Lavish resource report",
-    "org.nixos.resource-watch": "Lavish resource watch",
+    "org.nixos.resource-watch": "Resource watch",
     "org.nixos.screenshot-cleanup": "Screenshot cleanup",
     "org.nixos.screenshot-mirror": "Screenshot mirror",
     "org.nixos.sketchybar-watchdog": "SketchyBar watchdog",

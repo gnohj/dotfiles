@@ -385,3 +385,6 @@ scripts/open-tmux-attach.sh
 .config/systemd/user/fm-rex-labels.service
 .config/systemd/user/fm-rex-labels.timer
 .config/hunk/extensions/fm-notes.ts
+
+# billing-watch and the resource report retired: nothing publishes to the Lavish Library on a schedule.
+.local/bin/billing-watch
