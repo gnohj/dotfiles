@@ -1,17 +1,17 @@
-// S sends the notes you wrote with c and have not sent yet to Infinitary as one message: a steer to the task's crewmate (INF_TASK_KEY), else a say to the first mate naming the pull request (FM_HUNK_PR). Saved notes live only while Hunk runs, so "sent" is tracked in memory.
+// S sends the notes you wrote with c and have not sent yet to Infinitary as one message: a steer to the task's crewmate (INF_TASK_KEY), else a say to the first mate naming the pull request (FM_HUNK_PR).
 import { execFile } from "node:child_process";
 import type { HunkExtensionAPI } from "hunkdiff/extension";
 
 const TASK = process.env.INF_TASK_KEY ?? "";
 const PR = process.env.FM_HUNK_PR ?? "";
 const TICKET = process.env.FM_HUNK_TICKET ?? "";
-// INF_AXI is the test seam for a stand-in; the real command is infinitary-axi.
 const AXI = process.env.INF_AXI ?? "infinitary-axi";
+const APP_AXI = "/Applications/Infinitary.app/Contents/Resources/axi-bin/infinitary-axi";
 
-// Ids of notes already delivered; a failed send leaves them out so S retries them.
+// A failed send leaves its ids out of both sets, so the next S retries them.
 const sent = new Set<string>();
+const inFlight = new Set<string>();
 
-// The text of one line on one side of a file's patch, so the reader sees what a note points at.
 function lineText(patch: string, side: "old" | "new", line: number): string {
   let oldN = 0;
   let newN = 0;
@@ -41,25 +41,37 @@ function lineText(patch: string, side: "old" | "new", line: number): string {
   return "";
 }
 
-function run(args: string[]): Promise<{ ok: boolean; out: string }> {
+// No timeout: the launcher caps itself, and killing its shell would not stop a curl that can still deliver.
+function exec(file: string, args: string[]): Promise<{ ok: boolean; out: string; missing: boolean }> {
   return new Promise((resolve) =>
-    execFile(AXI, args, { timeout: 20000 }, (error, stdout, stderr) =>
-      resolve({ ok: !error, out: String(stderr || stdout).trim() }),
+    execFile(file, args, (error, stdout, stderr) =>
+      resolve({
+        ok: !error,
+        out: String(stderr || stdout).trim() || (error ? error.message : ""),
+        missing: (error as NodeJS.ErrnoException | null)?.code === "ENOENT",
+      }),
     ),
   );
 }
 
+async function run(args: string[]): Promise<{ ok: boolean; out: string }> {
+  const first = await exec(AXI, args);
+  return first.missing && !process.env.INF_AXI ? exec(APP_AXI, args) : first;
+}
+
 export default function (hunk: HunkExtensionAPI) {
   if (!TASK && !PR) return;
-  const target = TASK || PR;
-  const work = TICKET && !TASK ? `${TICKET} / ${PR}` : target;
+  const target = TASK || "the first mate";
+  const work = TASK || (TICKET ? `${PR} (${TICKET})` : PR);
 
   hunk.registerCommand(
     { id: "send", title: "Send unsent notes to Infinitary", key: "S" },
     async (ctx) => {
       const snap = ctx.review.snapshot();
       if (!snap) return ctx.notify("This review is not available to send", "warning");
-      const notes = snap.notes.filter((n) => n.source === "user" && !sent.has(n.id));
+      const notes = snap.notes.filter(
+        (n) => n.source === "user" && !sent.has(n.id) && !inFlight.has(n.id),
+      );
       if (!notes.length) return ctx.notify("No unsent notes", "info");
 
       const pathOf = new Map(snap.files.map((f) => [f.fileKey, f.path]));
@@ -70,18 +82,23 @@ export default function (hunk: HunkExtensionAPI) {
         const where = at ? `${path}:${at.line} (${at.side} side)` : path;
         const code = at ? lineText(patchOf.get(path) ?? "", at.side, at.line).trim() : "";
         const stale = n.resolution === "active" ? "" : ` [${n.resolution}: the diff changed since]`;
-        return `${i + 1}. ${where}${stale}${code ? `\n   > ${code}` : ""}\n   ${n.summary}`;
+        const parent = n.parentId ? snap.notes.find((p) => p.id === n.parentId) : undefined;
+        const reply = parent ? `\n   replying to ${parent.author}: ${parent.summary}` : "";
+        return `${i + 1}. ${where}${stale}${code ? `\n   > ${code}` : ""}${reply}\n   ${n.summary}`;
       });
       const noun = notes.length === 1 ? "note" : "notes";
-      const head = `${notes.length} review ${noun} from Hunk${TASK ? "" : ` on pull request ${PR}`}, one per line of the diff:`;
+      const on = TASK ? "" : ` on pull request ${PR}${TICKET ? ` (${TICKET})` : ""}`;
+      const head = `${notes.length} review ${noun} from Hunk${on}, one per line of the diff:`;
       const text = [head, ...items].join("\n");
 
       const ok = await ctx.dialogs.confirm({
-        title: `Send ${notes.length} ${noun} on ${work}?`,
+        title: `Send ${notes.length} ${noun} on ${work} to ${target}?`,
       });
       if (!ok) return;
+      for (const n of notes) inFlight.add(n.id);
       const args = TASK ? ["task", "steer", TASK, text] : ["say", text];
       const result = await run(args);
+      for (const n of notes) inFlight.delete(n.id);
       if (!result.ok) return ctx.notify(`Not sent: ${result.out}`, "error");
       for (const n of notes) sent.add(n.id);
       ctx.notify(`Sent ${notes.length} ${noun} to ${target}`, "info");
