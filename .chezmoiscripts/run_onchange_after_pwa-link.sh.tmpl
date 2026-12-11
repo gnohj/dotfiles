@@ -13,21 +13,22 @@ fi
 
 lsregister="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
-# Each handler loads finicky-routed links into the already open Helium PWA window instead of a new one.
+# Each PWA handler loads finicky-routed links into the already open Helium PWA window instead of a new one.
+# An empty url_prefix builds a plain handler from the named applescript, with none of the PWA keys.
 build_link_app() {
-  local name="$1" bundle_id="$2" url_prefix="$3" scheme="${4:-}" exclude_prefix="${5:-}"
+  local name="$1" bundle_id="$2" url_prefix="$3" scheme="${4:-}" exclude_prefix="${5:-}" script="${6:-pwa-link}"
   local app="$HOME/Applications/$name.app"
   local plist="$app/Contents/Info.plist"
   local tmp
   tmp="$(mktemp -d)"
-  osacompile -o "$tmp/$name.app" "$HOME/.config/finicky/pwa-link.applescript"
+  osacompile -o "$tmp/$name.app" "$HOME/.config/finicky/$script.applescript"
   mkdir -p "$HOME/Applications"
   rm -rf "$app"
   mv "$tmp/$name.app" "$app"
   rm -rf "$tmp"
   /usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string $bundle_id" "$plist"
   /usr/libexec/PlistBuddy -c "Add :LSUIElement bool true" "$plist"
-  /usr/libexec/PlistBuddy -c "Add :PWAURLPrefix string $url_prefix" "$plist"
+  [ -z "$url_prefix" ] || /usr/libexec/PlistBuddy -c "Add :PWAURLPrefix string $url_prefix" "$plist"
   [ -z "$exclude_prefix" ] || /usr/libexec/PlistBuddy -c "Add :PWAExcludePrefix string $exclude_prefix" "$plist"
   if [ -n "$scheme" ]; then
     /usr/libexec/PlistBuddy -c "Add :PWAScheme string $scheme" "$plist"
@@ -47,24 +48,5 @@ build_link_app "Teams Link" com.gnohj.teams-link "https://teams.cloud.microsoft/
 build_link_app "Slack Link" com.gnohj.slack-link "https://app.slack.com/" "" "https://app.slack.com/client/{{ .slack_iheart_alumni_team }}"
 # The teams-links extension hands Outlook links from browser tabs over as outlook-pwa:<url>.
 build_link_app "Outlook Link" com.gnohj.outlook-link "https://outlook.cloud.microsoft/" outlook-pwa
-
-# Opens a pull request's Files changed link from an Infinitary card in Hunk in Rex (dot_local/bin/executable_hunk-pr-tab).
-build_hunk_link_app() {
-  local name="Hunk Link" bundle_id="com.gnohj.hunk-link"
-  local app="$HOME/Applications/$name.app"
-  local plist="$app/Contents/Info.plist"
-  local tmp
-  tmp="$(mktemp -d)"
-  osacompile -o "$tmp/$name.app" "$HOME/.config/finicky/hunk-link.applescript"
-  mkdir -p "$HOME/Applications"
-  rm -rf "$app"
-  mv "$tmp/$name.app" "$app"
-  rm -rf "$tmp"
-  /usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string $bundle_id" "$plist"
-  /usr/libexec/PlistBuddy -c "Add :LSUIElement bool true" "$plist"
-  codesign --force --sign - "$app" 2>/dev/null || echo "!! could not sign $app"
-  [ -x "$lsregister" ] && "$lsregister" -f "$app" 2>/dev/null || true
-  echo "✅ built $app"
-}
-
-build_hunk_link_app
+# Finicky sends an Infinitary card's pull request Files changed links here, to open in Hunk in Rex (dot_local/bin/executable_hunk-pr-tab).
+build_link_app "Hunk Link" com.gnohj.hunk-link "" "" "" hunk-link

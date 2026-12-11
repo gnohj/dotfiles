@@ -6,17 +6,17 @@
 set -uo pipefail
 
 url="${1:-}"
-if [[ ! "$url" =~ ^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/([0-9]+)/(files|changes)/?$ ]]; then
+# Finicky routes by path alone, so a ?query or #fragment tail (a split view, one file's anchor) arrives here too.
+if [[ ! "$url" =~ ^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/([0-9]+)/(files|changes)/?([?#].*)?$ ]]; then
   echo "hunk-pr-tab: not a pull request Files changed link" >&2
   exit 2
 fi
 repo="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
-number="${BASH_REMATCH[3]}"
-if [[ "$repo" == .* || "${BASH_REMATCH[2]}" == .* ]] || [ $((10#$number)) -le 0 ]; then
+number=$((10#${BASH_REMATCH[3]}))
+if [ "$number" -le 0 ]; then
   echo "hunk-pr-tab: not a pull request Files changed link" >&2
   exit 2
 fi
-number=$((10#$number))
 
 # Appended: the Hunk Link app runs this with only the system PATH.
 export PATH="$PATH:$HOME/.local/bin:$HOME/.local/share/mise/shims:/opt/homebrew/bin:/run/current-system/sw/bin:/usr/local/bin"
@@ -32,7 +32,7 @@ work_profile() {
   printf '%s\n' "${dir:-Profile 1}"
 }
 fallback() {
-  open -a Helium --args --profile-directory="$(work_profile)" "$url"
+  open -na Helium --args --profile-directory="$(work_profile)" "$url"
   exit 0
 }
 
@@ -40,11 +40,15 @@ fallback() {
 sessions="$(rex ls --json 2>/dev/null)" || fallback
 printf '%s' "$sessions" | jq -e '.sessions | type == "array"' >/dev/null 2>&1 || fallback
 
-# The ticket is in the branch name or the title; gh uses its own keyring sign-in, never a token left in the environment.
+# The ticket is the panels' (needs-review/rules.ts jiraKeyOf): the first IHRWEB-N or PN-N in the title, else in the branch.
+# gh uses its own keyring sign-in, never a token left in the environment.
 ticket=""
-info="$(env -u GH_TOKEN -u GITHUB_TOKEN gh pr view "$number" --repo "$repo" --json headRefName,title \
-  --jq '.headRefName + "\n" + .title' 2>/dev/null || true)"
-if [[ "$info" =~ ([A-Z][A-Z0-9]+-[0-9]+) ]]; then ticket="${BASH_REMATCH[1]}"; fi
+title="$(env -u GH_TOKEN -u GITHUB_TOKEN gh pr view "$number" --repo "$repo" --json title --jq .title 2>/dev/null || true)"
+branch="$(env -u GH_TOKEN -u GITHUB_TOKEN gh pr view "$number" --repo "$repo" --json headRefName --jq .headRefName 2>/dev/null || true)"
+for text in "$title" "$branch"; do
+  hit="$(printf '%s' "$text" | grep -Eio 'IHRWEB-[0-9]+|(^|[^A-Za-z0-9_])PN-[0-9]+' | head -n1 | sed 's/^[^A-Za-z]*//' | tr a-z A-Z)"
+  if [ -n "$hit" ]; then ticket="$hit"; break; fi
+done
 if [ -n "$ticket" ]; then label="$MAGNIFIER PR #$number · $ticket"; else label="$MAGNIFIER PR #$number"; fi
 
 # Hunk gets the pull request's diff as a patch file, as the panel does, with the pull request and ticket in its environment
