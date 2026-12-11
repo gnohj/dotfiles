@@ -298,6 +298,10 @@ update() {
       { print -P "%F{red}   agent symlink setup failed%f"; failed+=("agent symlink setup"); }
   fi
   if [[ "$OSTYPE" == darwin* ]] && command -v brew >/dev/null 2>&1; then
+    # Helium self-updates via Sparkle; a brew swap deletes the framework the running browser spawns tabs from.
+    if brew list --cask helium-browser >/dev/null 2>&1 && ! brew list --pinned --cask 2>/dev/null | grep -qx helium-browser; then
+      brew pin --cask helium-browser || failed+=("pin helium-browser")
+    fi
     # Upgrade rift alone and re-sign it at once, so its bindings are not dead for the rest of brew upgrade.
     if [ -x "$HOME/.local/bin/tcc-sign" ] && brew outdated --quiet rift 2>/dev/null | grep -qx rift; then
       print -P "%F{cyan}==> brew upgrade: rift%f"
