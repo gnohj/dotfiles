@@ -40,13 +40,13 @@ fallback() {
 sessions="$(rex ls --json 2>/dev/null)" || fallback
 printf '%s' "$sessions" | jq -e '.sessions | type == "array"' >/dev/null 2>&1 || fallback
 
-# The ticket is the panels' (needs-review/rules.ts jiraKeyOf): the first IHRWEB-N or PN-N in the title, else in the branch.
+# The ticket is the panels' Diff label rule (needs-review/panel.tsx ticketOf): \b(IHR[A-Z]*|PN)-[0-9]+\b, case-sensitive, in the
+# title, else in the branch, so a card click and a panel press land on the same tab. BSD grep has no \b, hence the delimiters.
 # gh uses its own keyring sign-in, never a token left in the environment.
 ticket=""
-title="$(env -u GH_TOKEN -u GITHUB_TOKEN gh pr view "$number" --repo "$repo" --json title --jq .title 2>/dev/null || true)"
-branch="$(env -u GH_TOKEN -u GITHUB_TOKEN gh pr view "$number" --repo "$repo" --json headRefName --jq .headRefName 2>/dev/null || true)"
-for text in "$title" "$branch"; do
-  hit="$(printf '%s' "$text" | grep -Eio 'IHRWEB-[0-9]+|(^|[^A-Za-z0-9_])PN-[0-9]+' | head -n1 | sed 's/^[^A-Za-z]*//' | tr a-z A-Z)"
+{ IFS= read -r title; IFS= read -r branch; } < <(env -u GH_TOKEN -u GITHUB_TOKEN gh pr view "$number" --repo "$repo" --json title,headRefName --jq '.title, .headRefName' 2>/dev/null || true)
+for text in "${title:-}" "${branch:-}"; do
+  hit="$(printf '%s' "$text" | grep -Eo '(^|[^A-Za-z0-9_])(IHR[A-Z]*|PN)-[0-9]+([^A-Za-z0-9_]|$)' | head -n1 | grep -Eo '(IHR[A-Z]*|PN)-[0-9]+')"
   if [ -n "$hit" ]; then ticket="$hit"; break; fi
 done
 if [ -n "$ticket" ]; then label="$MAGNIFIER PR #$number · $ticket"; else label="$MAGNIFIER PR #$number"; fi
