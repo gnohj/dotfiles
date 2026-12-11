@@ -61,8 +61,7 @@ async function run(args: string[]): Promise<{ ok: boolean; out: string }> {
 
 export default function (hunk: HunkExtensionAPI) {
   if (!TASK && !PR) return;
-  const target = TASK || "the first mate";
-  const work = TASK || (TICKET ? `${PR} (${TICKET})` : PR);
+  const prLabel = TICKET ? `${PR} (${TICKET})` : PR;
 
   hunk.registerCommand(
     { id: "send", title: "Send unsent notes to Infinitary", key: "S" },
@@ -83,16 +82,18 @@ export default function (hunk: HunkExtensionAPI) {
         const code = at ? lineText(patchOf.get(path) ?? "", at.side, at.line).trim() : "";
         const stale = n.resolution === "active" ? "" : ` [${n.resolution}: the diff changed since]`;
         const parent = n.parentId ? snap.notes.find((p) => p.id === n.parentId) : undefined;
-        const reply = parent ? `\n   replying to ${parent.author}: ${parent.summary}` : "";
+        const reply = parent ? `\n   replying to ${parent.author ?? parent.source}: ${parent.summary}` : "";
         return `${i + 1}. ${where}${stale}${code ? `\n   > ${code}` : ""}${reply}\n   ${n.summary}`;
       });
       const noun = notes.length === 1 ? "note" : "notes";
-      const on = TASK ? "" : ` on pull request ${PR}${TICKET ? ` (${TICKET})` : ""}`;
+      const on = TASK ? "" : ` on pull request ${prLabel}`;
       const head = `${notes.length} review ${noun} from Hunk${on}, one per line of the diff:`;
       const text = [head, ...items].join("\n");
 
       const ok = await ctx.dialogs.confirm({
-        title: `Send ${notes.length} ${noun} on ${work} to ${target}?`,
+        title: TASK
+          ? `Send ${notes.length} ${noun} to ${TASK}?`
+          : `Send ${notes.length} ${noun} on ${prLabel} to the first mate?`,
       });
       if (!ok) return;
       for (const n of notes) inFlight.add(n.id);
@@ -101,7 +102,7 @@ export default function (hunk: HunkExtensionAPI) {
       for (const n of notes) inFlight.delete(n.id);
       if (!result.ok) return ctx.notify(`Not sent: ${result.out}`, "error");
       for (const n of notes) sent.add(n.id);
-      ctx.notify(`Sent ${notes.length} ${noun} to ${target}`, "info");
+      ctx.notify(`Sent ${notes.length} ${noun} to ${TASK || "the first mate"}`, "info");
     },
   );
 }
