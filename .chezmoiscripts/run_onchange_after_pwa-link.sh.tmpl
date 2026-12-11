@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # pwa-link.applescript hash: {{ include "dot_config/finicky/pwa-link.applescript" | sha256sum }}
+# hunk-link.applescript hash: {{ include "dot_config/finicky/hunk-link.applescript" | sha256sum }}
 set -euo pipefail
 
 echo "
@@ -46,3 +47,24 @@ build_link_app "Teams Link" com.gnohj.teams-link "https://teams.cloud.microsoft/
 build_link_app "Slack Link" com.gnohj.slack-link "https://app.slack.com/" "" "https://app.slack.com/client/{{ .slack_iheart_alumni_team }}"
 # The teams-links extension hands Outlook links from browser tabs over as outlook-pwa:<url>.
 build_link_app "Outlook Link" com.gnohj.outlook-link "https://outlook.cloud.microsoft/" outlook-pwa
+
+# Opens a pull request's Files changed link from an Infinitary card in Hunk in Rex (dot_local/bin/executable_hunk-pr-tab).
+build_hunk_link_app() {
+  local name="Hunk Link" bundle_id="com.gnohj.hunk-link"
+  local app="$HOME/Applications/$name.app"
+  local plist="$app/Contents/Info.plist"
+  local tmp
+  tmp="$(mktemp -d)"
+  osacompile -o "$tmp/$name.app" "$HOME/.config/finicky/hunk-link.applescript"
+  mkdir -p "$HOME/Applications"
+  rm -rf "$app"
+  mv "$tmp/$name.app" "$app"
+  rm -rf "$tmp"
+  /usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string $bundle_id" "$plist"
+  /usr/libexec/PlistBuddy -c "Add :LSUIElement bool true" "$plist"
+  codesign --force --sign - "$app" 2>/dev/null || echo "!! could not sign $app"
+  [ -x "$lsregister" ] && "$lsregister" -f "$app" 2>/dev/null || true
+  echo "✅ built $app"
+}
+
+build_hunk_link_app

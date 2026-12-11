@@ -18,12 +18,28 @@ const slackApp = {
   appType: "bundleId",
 };
 
+const hunkApp = {
+  name: "com.gnohj.hunk-link",
+  appType: "bundleId",
+};
+
+// Only a click inside an Infinitary card: the same link from any other app, or with Option held, stays on GitHub.
+const infinitaryPrDiff = ({ url, opener }) =>
+  opener?.bundleId === "com.getinfinitary.infinitary" &&
+  url.host === "github.com" &&
+  /^\/[^/]+\/[^/]+\/pull\/\d+\/(files|changes)\/?$/.test(url.pathname) &&
+  !finicky.getModifierKeys().option;
+
 export default {
   defaultBrowser: { name: "Helium", profile: "personal" },
   options: {
     checkForUpdates: false,
   },
   handlers: [
+    {
+      match: infinitaryPrDiff,
+      browser: hunkApp,
+    },
     {
       match: ["discord.com/channels/*", "discord.gg/*"],
       browser: discordApp,

@@ -1,0 +1,98 @@
+#!/bin/bash
+# hunk-pr-tab <github pull request Files changed url> - the pull request in Hunk, as the tab "PR #N · TICKET" of Rex's diffs session; Rex comes forward.
+# Run by the Hunk Link app, which Finicky picks for Files changed links clicked in Infinitary cards. The tab label is the one
+# the Review and SPRINT panels use (fleet/personal/needs-review/diff.ts), so a panel button and a card link find the same tab.
+# Rex not running: the link opens on GitHub in Helium's Work profile instead.
+set -uo pipefail
+
+url="${1:-}"
+if [[ ! "$url" =~ ^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/([0-9]+)/(files|changes)/?$ ]]; then
+  echo "hunk-pr-tab: not a pull request Files changed link" >&2
+  exit 2
+fi
+repo="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
+number="${BASH_REMATCH[3]}"
+if [[ "$repo" == .* || "${BASH_REMATCH[2]}" == .* ]] || [ $((10#$number)) -le 0 ]; then
+  echo "hunk-pr-tab: not a pull request Files changed link" >&2
+  exit 2
+fi
+number=$((10#$number))
+
+# Appended: the Hunk Link app runs this with only the system PATH.
+export PATH="$PATH:$HOME/.local/bin:$HOME/.local/share/mise/shims:/opt/homebrew/bin:/run/current-system/sw/bin:/usr/local/bin"
+rex() { command rex --autostart=false "$@"; }
+SESSION=diffs
+# The emoji is part of the label the panels give the tab.
+MAGNIFIER=$'\xF0\x9F\x94\x8D'
+
+work_profile() {
+  local dir
+  dir="$(jq -r '.profile.info_cache | to_entries[] | select(.value.name=="Work") | .key' \
+    "$HOME/Library/Application Support/net.imput.helium/Local State" 2>/dev/null | head -n1)"
+  printf '%s\n' "${dir:-Profile 1}"
+}
+fallback() {
+  open -a Helium --args --profile-directory="$(work_profile)" "$url"
+  exit 0
+}
+
+# Same as the panel: Rex answers or the link goes to GitHub.
+sessions="$(rex ls --json 2>/dev/null)" || fallback
+printf '%s' "$sessions" | jq -e '.sessions | type == "array"' >/dev/null 2>&1 || fallback
+
+# The ticket is in the branch name or the title; gh uses its own keyring sign-in, never a token left in the environment.
+ticket=""
+info="$(env -u GH_TOKEN -u GITHUB_TOKEN gh pr view "$number" --repo "$repo" --json headRefName,title \
+  --jq '.headRefName + "\n" + .title' 2>/dev/null || true)"
+if [[ "$info" =~ ([A-Z][A-Z0-9]+-[0-9]+) ]]; then ticket="${BASH_REMATCH[1]}"; fi
+if [ -n "$ticket" ]; then label="$MAGNIFIER PR #$number · $ticket"; else label="$MAGNIFIER PR #$number"; fi
+
+# Hunk gets the pull request's diff as a patch file, as the panel does, with the pull request and ticket in its environment
+# for the T threads pane and the S send. The patch file goes when Hunk closes.
+read -r -d '' PR_SCRIPT <<'ZSH'
+repo=$1 number=$2 ticket=${3:-}
+dir=$(mktemp -d "${TMPDIR:-/tmp}/review-hunk-$number.XXXXXX") || exit 1
+patch="$dir/${repo##*/}-pr-$number.diff"
+trap 'rm -rf "$dir"' EXIT HUP INT TERM
+if ! GH_TOKEN=$(env -u GH_TOKEN -u GITHUB_TOKEN gh auth token 2>/dev/null) gh pr diff "$number" --repo "$repo" >"$patch"; then
+  echo "Could not read the diff of $repo#$number from GitHub." >&2
+  read -rsk1 "?Press any key to close"
+  exit 1
+fi
+FM_HUNK_PR="$repo#$number" FM_HUNK_TICKET="$ticket" hunk patch "$patch"
+ZSH
+
+zsh=/run/current-system/sw/bin/zsh
+[ -x "$zsh" ] || zsh=/bin/zsh
+
+window_by_label() {
+  rex window ls -s "$1" --json 2>/dev/null |
+    jq -r --arg l "$label" '[.windows[]? | select((.label // "" | sub("^[0-9]+\\. "; "")) == $l) | .window_id][0] // empty'
+}
+
+sid="$(printf '%s' "$sessions" | jq -r '[.sessions[] | select((.label // "") | test("(^|\\s)diffs$")) | .session_id][0] // empty')"
+window=""
+if [ -z "$sid" ]; then
+  # The first tab of a new session is the diff itself, so no empty shell is left behind.
+  sid="$(rex new "$SESSION" --window "$label" --json --shell=none -- "$zsh" -lic "$PR_SCRIPT" zsh "$repo" "$number" "$ticket" 2>/dev/null | jq -r '.session_id // empty')"
+  [ -n "$sid" ] && window="$(window_by_label "$sid")"
+else
+  window="$(window_by_label "$sid")"
+  if [ -z "$window" ]; then
+    window="$(rex window new -s "$sid" "$label" --json --shell=none -- "$zsh" -lic "$PR_SCRIPT" zsh "$repo" "$number" "$ticket" 2>/dev/null | jq -r '.window_id // empty')"
+  fi
+fi
+[ -n "$sid" ] && [ -n "$window" ] || { echo "hunk-pr-tab: Rex did not open the diff tab" >&2; fallback; }
+
+# Focus the diff's block so keyboard focus lands on Hunk.
+block="$(rex window ls -s "$sid" --json 2>/dev/null | jq -r --arg w "$window" '[.windows[]? | select((.window_id|tostring) == $w) | (.focused_block_id // .layers[0].blocks[0].block_id)][0] // empty')"
+[ -z "$block" ] || rex focus -s "$sid" "$block" >/dev/null 2>&1
+
+# The Rex app's own client: another app client, such as an Infinitary terminal, would never answer a select.
+client="$(rex client ls --json 2>/dev/null | jq -r '[.clients[]? | select(.info.kind == "app" and .info.name == "Rex") | .client_id][0] // empty')"
+if [ -n "$client" ]; then
+  rex -C "$client" do session.select "session_id=$sid" "window_id=$window" >/dev/null 2>&1
+else
+  rex window focus -s "$sid" "$window" >/dev/null 2>&1
+fi
+open -a Rex
