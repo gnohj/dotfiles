@@ -27,7 +27,6 @@ SECTION_ORDER = {
 AI_LABELS = set()
 AI_COMMAND_RE = re.compile(r"(^|/)(claude|pi|ollama|llm)(\s|$)")
 KNOWN_NAMES = {
-    "org.nixos.agentsview": "AgentsView",
     "org.nixos.claude-cost-refresh": "Claude cost refresh",
     "org.nixos.github-auto-push": "GitHub auto push",
     "org.nixos.log-cleanup": "Log cleanup",
@@ -41,7 +40,6 @@ KNOWN_NAMES = {
     "org.nixos.nix-optimise": "Nix store optimise",
 }
 PERSISTENT_LABELS = {
-    "org.nixos.agentsview",
     "org.nixos.resource-watch",
 }
 
