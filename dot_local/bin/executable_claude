@@ -87,7 +87,7 @@ _account_owning_session() {
 }
 
 # Resuming a conversation from the other account's store would report "No conversation found".
-if [ -z "${CLAUDE_ACCOUNT:-}${CLAUDE_CODE_OAUTH_TOKEN:-}${CLAUDE_CONFIG_DIR:-}${FM_TASK_ID:-}" ] && [ -z "$(claude-account store-pin "$PWD")" ]; then
+if [ -z "${CLAUDE_ACCOUNT:-}${CLAUDE_CODE_OAUTH_TOKEN:-}${CLAUDE_CONFIG_DIR:-}" ] && [ -z "$(claude-account store-pin "$PWD")" ]; then
   _resume_arg="$(_resume_target "$@")"
   if [[ "$_resume_arg" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
     _owner="$(_account_owning_session "$_resume_arg")"
@@ -132,16 +132,6 @@ if [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ "$CLAUDE_CONFIG_DIR" != "$_expected" ]; 
   exit 1
 fi
 
-if [ -n "${FM_TASK_ID:-}" ]; then
-  _worker_pin="${FM_HOME:-$HOME/.local/share/firstmate}/config/claude-account"
-  if [ -e "$_worker_pin" ] || [ -L "$_worker_pin" ]; then
-    [ -f "$_worker_pin" ] && [ ! -L "$_worker_pin" ] || { echo "claude: invalid worker state-store override" >&2; exit 1; }
-    IFS= read -r _worker_store <"$_worker_pin" || true
-    [ "$_worker_store" = ordinary ] && _worker_store=""
-    [ "$_worker_store" = "$_expected" ] || { echo "claude: worker state store does not match $_account token; migrate its conversation before removing the override" >&2; exit 1; }
-  fi
-fi
-
 # claude-session-resume-v1: a pending migration marker for this path resumes its conversation instead of starting fresh.
 _resume=()
 if [ -s "$HOME/.local/state/claude/resume-by-path" ]; then
@@ -177,30 +167,6 @@ claude-account seed-config --dir "${_expected:-ordinary}"
 # Claude Code trusts kitty graphics only from terminals it names; Rex passes them through unnamed.
 if [ "${TERM_PROGRAM:-}" = rex ]; then
   export CLAUDE_CODE_FORCE_TERMINAL_IMAGES="${CLAUDE_CODE_FORCE_TERMINAL_IMAGES:-1}"
-fi
-
-# Rex 0.1.0-preview.23 stopped exporting REX_SESSION, which firstmate's Rex backend still requires to detect Rex.
-if [ "${TERM_PROGRAM:-}" = rex ] && [ -z "${REX_SESSION:-}" ] && [ -n "${REX_BLOCK:-}" ]; then
-  _rex_sid="$("${REX_BIN_DIR:+$REX_BIN_DIR/}rex" --autostart=false session inspect "$REX_BLOCK" --json 2>/dev/null | jq -r '.session_id // empty' 2>/dev/null || true)"
-  [ -z "$_rex_sid" ] || export REX_SESSION="$_rex_sid"
-fi
-
-# A firstmate home can be resumed as a bare `claude --resume`; scoped here so nothing else started there inherits medium.
-_fm_home_model() {
-  case "$PWD" in
-    "$HOME/Developer/firstmate") echo claude-sonnet-5-5 ;;
-    "$HOME"/.local/share/firstmate-sm-*/* | "$HOME"/.local/share/firstmate-smw-*/*) ;;
-    "$HOME"/.local/share/firstmate-sm-* | "$HOME"/.local/share/firstmate-smw-*) echo claude-opus-5-5 ;;
-  esac
-}
-_fm_model="$(_fm_home_model)"
-if [ -n "$_fm_model" ]; then
-  export ANTHROPIC_MODEL="$_fm_model" CLAUDE_CODE_EFFORT_LEVEL=medium
-fi
-
-# fm exports FM_HOME, but a Rex program resume starts `claude --resume` with a fresh terminal's environment.
-if [ "$PWD" = "$HOME/Developer/firstmate" ] && [ -z "${FM_HOME:-}" ]; then
-  export FM_HOME="$HOME/.local/share/firstmate"
 fi
 
 exec "$_bin" ${_resume[@]+"${_resume[@]}"} "$@"

@@ -52,7 +52,7 @@ WORK_ORGS_FILE="$HOME/.local/state/claude/work-orgs"
 # the cwd rule for EVERY new session (cs / cr / dashboard spawns). Absent/empty
 # = auto (fall back to the per-dir git-remote rule). CLAUDE_ACCOUNT still wins.
 PIN_FILE="$HOME/.local/state/claude/account-override"
-# "<path>\t<account>" lines: a path is the only identity a spawned mate carries, since fm-spawn forwards one variable and it is not this one.
+# "<path>\t<account>" lines: an exact-path account pin, used by infinitary-account for its data dir.
 PATH_PINS="$HOME/.local/state/claude/account-by-path"
 # "<path>\t<ordinary|absolute store>" lines, exact path only: legacy overrides are checked against the token's state.
 STORE_PINS="$HOME/.local/state/claude/store-by-path"
