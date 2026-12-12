@@ -1,6 +1,5 @@
 # User-level treehouse config; root stays at the default ~/.treehouse because a relative root breaks `prune --global`.
 
-# Raised from the default 16 so a second firstmate clone of the same repo gets its own worktrees.
 max_trees = 32
 
 # Repo-level treehouse.toml hooks are ignored for safety, so hooks only take effect here.

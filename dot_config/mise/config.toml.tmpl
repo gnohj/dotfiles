@@ -31,16 +31,10 @@ zig = 'latest'          # used for GhosttyFetch
 "github:joshmedeski/sesh" = "latest"              # Rex cmd+k picker; nixpkgs lags behind the 2.35 Rex backend
 "github:webstonehq/tuxedo" = "latest"             # todo.txt TUI + CLI; same-day releases instead of waiting on nixpkgs
 
-# AXI CLIs (kunchenguid, same author as firstmate/treehouse/no-mistakes) — required by
-# firstmate's bootstrap toolchain check, which tests binary presence only. `latest` because
-# firstmate version-checks tasks-axi and quota-axi against floors that move with its releases.
-# gh-axi and chrome-devtools-axi also ship an OPTIONAL `setup hooks` step that writes a
-# SessionStart hook into agent settings; that is deliberately NOT run here — those settings are
-# owned by the gnohj/agents monorepo, so run it there by hand if you want the hook.
+# AXI CLIs; their optional `setup hooks` step is not run here because agent settings live in the gnohj/agents monorepo.
 "npm:gh-axi" = "latest"
 "npm:chrome-devtools-axi" = "latest"
 "npm:lavish-axi" = { version = "latest", postinstall = "~/.local/bin/patch-lavish-local-workarounds" }   # per-tool so it patches the version just installed, not whatever `mise where` resolves mid-upgrade
-"npm:tasks-axi" = "latest"
 "npm:quota-axi" = "latest"
 "npm:jevctl" = "latest"
 
@@ -49,12 +43,10 @@ zig = 'latest'          # used for GhosttyFetch
 "npm:acpx" = "latest"
 
 # Moved off nix: each release needed a hand bump of version + srcHash + vendorHash so the box sat versions behind, and the signed release binaries are version-stamped, so nix's ldflags workaround is moot.
-"github:kunchenguid/no-mistakes" = "latest"        # dev workflow guard; firstmate needs >=1.31.2
-"github:kunchenguid/treehouse" = "latest"          # pooled detached worktrees; firstmate spawn needs `get --lease`
+"github:kunchenguid/no-mistakes" = "latest"        # dev workflow guard
+"github:kunchenguid/treehouse" = "latest"          # pooled detached worktrees
 
-# Overnight autonomous loop (ralph/autoresearch style): one small committed change per iteration
-# toward an objective, rolled back on failure, until a token or iteration cap. Run as a deliberate
-# one-off before sleep and NOT alongside firstmate - both want to own the branch.
+# Overnight autonomous loop, one committed change per iteration; never run it alongside an Infinitary task on the same branch.
 "npm:gnhf" = "latest"
 {{- if ne .chezmoi.os "darwin" }}
 

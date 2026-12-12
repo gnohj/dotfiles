@@ -5,11 +5,6 @@ Cross-platform Nix setup that pulls one shared CLI toolchain (`common/package-li
 Nix owns the flake-pinned CLI core, chezmoi owns the dotfiles, and mise owns the language runtimes plus the fast-moving tools that need same-day upstream releases (the AI agents, `rtk`, the AXI CLIs, `no-mistakes`, `treehouse`, and the handful of binaries nixpkgs doesn't carry).
 On macOS, Homebrew (via nix-darwin) owns the GUI apps and services.
 
-One deliberate exception: `firstmate` is in neither.
-It is an "agent distro" from the same author as `treehouse` and `no-mistakes`, but it ships no binary and cuts no releases - the cloned repo itself is the tool, and the agent writes its own runtime state into that checkout.
-A read-only nix store path or a mise release pin cannot host it, so it is cloned to `~/Developer/firstmate` via `dot_config/repos-clone.txt` and kept current by the `update` shell function.
-Launch it with `fm`.
-
 ## Supports
 
 - macOS via **nix-darwin** (`macbook_silicon`): system packages, Homebrew casks/packages, macOS settings, and launchd services.

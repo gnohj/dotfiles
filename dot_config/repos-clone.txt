@@ -23,16 +23,8 @@ git@github.com:gnohj/baby-menu-sidebar.git ~/Developer/baby-menu-sidebar
 git@github.com:gnohj/colorscheme.git ~/Developer/colorscheme
 # Private work overlay for the public dotfiles: a second chezmoi source, applied by `czw` / dotfiles-work-init.
 git@github.com:gnohj/dotfiles-work.git ~/Developer/dotfiles-work
-git@github.com:gnohj/fm-compass.git ~/Developer/fm-compass
 git@github.com:gnohj/wallpapers.git ~/Developer/wallpapers
-# firstmate is an upstream "agent distro" (kunchenguid, same author as treehouse and
-# no-mistakes): there is no binary to install, the clone itself IS the tool. That is why
-# it is here and NOT in nix or mise - it needs a writable checkout the agent runs from.
-# HTTPS, not SSH: public upstream we only ever read, so no key and no push access needed.
-# Its runtime dirs (projects/ state/ data/ config/) are gitignored, so pulls stay clean.
-# Deliberately absent from repos-autopush.txt - never auto-commit into someone else's repo.
-https://github.com/kunchenguid/firstmate.git ~/Developer/firstmate
-# vision is an Agent Skills package (same author), cloned like firstmate so `update` fast-forwards it: `npx skills add -g` would instead symlink the autopushed agents monorepo at a machine-local npx cache the other box lacks.
+# vision is an Agent Skills package (kunchenguid), cloned so `update` fast-forwards it: `npx skills add -g` would instead symlink the autopushed agents monorepo at a machine-local npx cache the other box lacks.
 https://github.com/kunchenguid/vision.git ~/Developer/vision
 # i-have-adhd is an Agent Skills package (ayghri, MIT), cloned like vision so `update` fast-forwards it.
 https://github.com/ayghri/i-have-adhd.git ~/Developer/i-have-adhd
