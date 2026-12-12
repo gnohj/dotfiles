@@ -21,7 +21,6 @@ if rex.set then
   rex.set("resume.trust.hermes-container", { command = { "hermes-container" } })
   rex.set("resume.trust.mdd", { command = { "mdd", rex.match.under("~") } })
   rex.set("resume.trust.dev", { command = { "dev" }, dir = "~/Developer" })
-  rex.set("resume.trust.claude.env.FM_HOME", "keep")
   rex.set("resume.trust.pi", { command = { "pi", "--session", rex.match.under("~/.pi/agent/sessions") } })
 end
 

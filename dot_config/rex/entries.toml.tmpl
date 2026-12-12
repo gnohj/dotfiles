@@ -149,13 +149,6 @@ alias = "di"
 alias_auto_connect = true
 
 [[session]]
-name = "fm-settings"
-path = "~/.local/share/firstmate"
-alias = "fs"
-alias_auto_connect = true
-startup_command = "n"
-
-[[session]]
 name = "tasks"
 path = "~/.local/share/tasks"
 alias = "t"
@@ -230,20 +223,6 @@ alias = "hm"
 alias_auto_connect = true
 startup_command = "hermes-container"
 autostart = "true"
-
-[[session]]
-name = "fm"
-path = "~/Developer/firstmate"
-alias = "f"
-alias_auto_connect = true
-startup_command = "fm --token=$(claude-account resolve) --resume"
-
-[[session]]
-name = "fm-compass"
-path = "~/Developer/fm-compass"
-alias = "fc"
-alias_auto_connect = true
-startup_command = "git status"
 {{ if eq .chezmoi.os "darwin" }}
 [[session]]
 name = "gnohj-monorepo"
@@ -319,34 +298,6 @@ alias_auto_connect = true
 startup_command = "hermes-container"
 rex_host = "Dev Box"
 rex_label = "hermes"
-
-[[session]]
-name = "sm-inferno"
-path = "~/.local/share/firstmate-sm-inferno"
-alias = "smi"
-alias_auto_connect = true
-rex_host = "Dev Box"
-
-[[session]]
-name = "sm-web"
-path = "~/.local/share/firstmate-sm-web"
-alias = "smw"
-alias_auto_connect = true
-rex_host = "Dev Box"
-
-[[session]]
-name = "smw-inferno"
-path = "~/.local/share/firstmate-smw-inferno"
-alias = "smwi"
-alias_auto_connect = true
-rex_host = "Dev Box"
-
-[[session]]
-name = "smw-web"
-path = "~/.local/share/firstmate-smw-web"
-alias = "smww"
-alias_auto_connect = true
-rex_host = "Dev Box"
 
 [[session]]
 name = "home"

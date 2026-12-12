@@ -145,7 +145,7 @@ end
 
 -- Toggle popup in one floating layer that Rex frames and closes on exit; bounds are {x,y,w,h}.
 M.POPUP_LABEL = "popup"
-M.POPUP_LABELS = { [M.POPUP_LABEL] = true, lazygit = true, sesh = true, ["fm-chat"] = true }
+M.POPUP_LABELS = { [M.POPUP_LABEL] = true, lazygit = true, sesh = true }
 M.KEPT_LABELS = { lazygit = true }
 -- lazygit keeps its last panel across a hide and has no remote control, so once hidden it is sent its own jump-to-Files key.
 M.KEPT_RESET_KEY = { lazygit = "2" }
