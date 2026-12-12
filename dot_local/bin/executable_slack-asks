@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
-"""Slack sweep that sends new asks to Infinitary, and the standup draft: headless work-account Claude runs.
+"""Slack sweep that sends new asks to Infinitary: a headless work-account Claude run with only the Slack read tools.
 
-  fm-inbox tick               launchd: run whatever is due (Slack sweep, standup draft)
-  fm-inbox slack [--force]    sweep DMs and @-mentions now
-  fm-inbox slack-act OP LINK  done | skip | undo | hand on one Slack item
-  fm-inbox standup [--force]  write the standup draft now
-  fm-inbox standup-copy       copy the draft to the clipboard
+  slack-asks tick               Infinitary's Slack-asks panel: sweep Slack when due
+  slack-asks slack [--force]    sweep DMs and @-mentions now
+  slack-asks slack-act OP LINK  done | skip | undo | hand on one Slack item
 """
 import fcntl
-import glob
 import hashlib
 import json
 import os
@@ -17,24 +14,19 @@ import shutil
 import subprocess
 import sys
 import time
-from datetime import datetime, timedelta
+from datetime import datetime
 
 HOME = os.path.expanduser("~")
-STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local/state"), "fm-inbox")
+STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local/state"), "slack-asks")
 SLACK_FILE = os.path.join(STATE, "slack.json")
-STANDUP_FILE = os.path.join(STATE, "standup.json")
-STANDUP_MD = os.path.join(STATE, "standup.md")
 LOG = os.path.join(STATE, "runs.log")
 CLAUDE = os.path.join(HOME, ".local/bin/claude")
-VAULT = os.path.join(HOME, "Developer/second-brain-work")
 
-SLACK_HOURS = range(int(os.environ.get("FM_INBOX_SLACK_FROM", "9")), int(os.environ.get("FM_INBOX_SLACK_TO", "19")) + 1)
-SLACK_EVERY = float(os.environ.get("FM_INBOX_SLACK_EVERY_HOURS", "1")) * 3600
-STANDUP_HOURS = [int(h) for h in os.environ.get("FM_INBOX_STANDUP_HOURS", "23").split(",")]
-CUTOVER = 18
+SLACK_HOURS = range(int(os.environ.get("SLACK_ASKS_FROM", "9")), int(os.environ.get("SLACK_ASKS_TO", "19")) + 1)
+SLACK_EVERY = float(os.environ.get("SLACK_ASKS_EVERY_HOURS", "1")) * 3600
 DAY = 86400
 
-# launchd starts this with a bare PATH; the claude wrapper needs claude-account beside it, and gh and mise.
+# Infinitary starts this with a bare PATH; the claude wrapper needs claude-account beside it, and gh and mise.
 _extra = [os.path.join(HOME, ".local/bin"), os.path.join(HOME, ".nix-profile/bin"), os.path.join(HOME, ".local/share/mise/shims"),
           "/run/current-system/sw/bin", "/opt/homebrew/bin"]
 os.environ["PATH"] = ":".join(dict.fromkeys(_extra + os.environ.get("PATH", "/usr/bin:/bin").split(":")))
@@ -43,8 +35,6 @@ os.environ.setdefault("USER", os.path.basename(HOME))
 SLACK_READ = ["slack_search_public_and_private", "slack_search_public", "slack_read_channel", "slack_read_thread",
               "slack_read_user_profile", "slack_search_users", "slack_list_user_channels", "slack_search_channels"]
 SLACK_TOOLS = [f"mcp__slack__{t}" for t in SLACK_READ]
-JIRA_TOOLS = ["mcp__atlassian__atlassianUserInfo", "mcp__atlassian__searchJiraIssuesUsingJql", "mcp__atlassian__getJiraIssue",
-              "mcp__atlassian__listJiraIssueComments"]
 
 ITEM = {"type": "object", "required": ["permalink", "kind", "from", "channel", "text", "urgent"],
         "properties": {"permalink": {"type": "string"}, "kind": {"enum": ["ask", "fyi"]}, "from": {"type": "string"},
@@ -58,7 +48,6 @@ SLACK_SCHEMA = {"type": "object", "required": ["items", "resolved", "error", "co
                                "items": {"type": "array", "items": ITEM}, "resolved": {"type": "array", "items": {"type": "string"}},
                                "oncall": {"type": "array", "items": ONCALL},
                                "error": {"type": "string"}, "connected": {"type": "boolean"}}}
-STANDUP_SCHEMA = {"type": "object", "required": ["text", "error"], "properties": {"text": {"type": "string"}, "error": {"type": "string"}}}
 
 
 def log(msg):
@@ -117,7 +106,6 @@ def claude(prompt, tools, schema, model, budget, timeout):
     return data, out.get("total_cost_usd") or 0
 
 
-
 AXI_APP = "/Applications/Infinitary.app/Contents/Resources/axi-bin/infinitary-axi"
 
 
@@ -137,7 +125,7 @@ def note_ask(item):
         words += f" (due {item['due']})"
     words += f" {item['permalink']}"
     try:
-        r = subprocess.run([axi, "note", words, "--request-id", request_id(item["permalink"]), "--source", "fm-inbox-slack"],
+        r = subprocess.run([axi, "note", words, "--request-id", request_id(item["permalink"]), "--source", "slack-asks"],
                            capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired):
         return False
@@ -253,7 +241,7 @@ def slack(force=False):
     st["status"] = {**st["status"], "running": True, "started": now}
     save(SLACK_FILE, st)
     try:
-        out, cost = claude(slack_prompt(st, now), SLACK_TOOLS, SLACK_SCHEMA, os.environ.get("FM_INBOX_SLACK_MODEL", "sonnet"), "1", 600)
+        out, cost = claude(slack_prompt(st, now), SLACK_TOOLS, SLACK_SCHEMA, os.environ.get("SLACK_ASKS_MODEL", "sonnet"), "1", 600)
         st = slack_state()
         if out.get("connected") is False:
             st["status"] = {"connected": False, "error": "Slack is not connected: run /mcp in a work Claude session and authenticate slack", "at": now}
@@ -299,176 +287,10 @@ def slack_due(now):
     return now - last >= SLACK_EVERY and status.get("connected") is not False
 
 
-
-def window(now):
-    """Before the cutover hour, the previous working day (Friday on Monday); from it on, today."""
-    d = datetime.fromtimestamp(now)
-    if d.hour < CUTOVER:
-        d -= timedelta(days=1)
-        while d.weekday() >= 5:
-            d -= timedelta(days=1)
-    start = d.replace(hour=0, minute=0, second=0, microsecond=0)
-    return {"date": start.strftime("%Y-%m-%d"), "label": start.strftime("%A"), "from": int(start.timestamp()),
-            "to": int(start.timestamp()) + DAY - 1}
-
-
-def slot(now):
-    """The latest scheduled weekday time at or before now, as an id like 2026-11-13@23."""
-    d = datetime.fromtimestamp(now)
-    for back in range(4):
-        day = d - timedelta(days=back)
-        if day.weekday() >= 5:
-            continue
-        for h in sorted(STANDUP_HOURS, reverse=True):
-            at = day.replace(hour=h, minute=0, second=0, microsecond=0)
-            if at <= d:
-                return f"{at:%Y-%m-%d}@{h}", int(at.timestamp())
-    return None, 0
-
-
-def sh(args, cwd=None, env=None, timeout=20):
-    try:
-        return subprocess.run(args, capture_output=True, text=True, cwd=cwd, env=env, timeout=timeout).stdout
-    except (OSError, subprocess.TimeoutExpired):
-        return ""
-
-
-def gather(win):
-    since, until = datetime.fromtimestamp(win["from"]).isoformat(), datetime.fromtimestamp(win["to"]).isoformat()
-    commits, seen = [], set()
-    for git in sorted(glob.glob(os.path.join(HOME, "Developer/*/.git"))):
-        repo = os.path.dirname(git)
-        if sh(["claude-account", "cwd", repo]).strip() != "work":
-            continue
-        email = sh(["git", "config", "user.email"], cwd=repo).strip()
-        if not email:
-            continue
-        out = sh(["git", "log", "--all", f"--author={email}", f"--since={since}", f"--until={until}", "--no-merges", "--pretty=%s", "-n", "25"], cwd=repo)
-        for subject in filter(None, out.splitlines()):
-            if (repo, subject) not in seen:
-                seen.add((repo, subject))
-                commits.append(f"{os.path.basename(repo)}: {subject}")
-    env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
-    token = sh(["gh", "auth", "token"], env=env).strip()
-    if token:
-        env["GH_TOKEN"] = token
-    prs = []
-    try:
-        for p in json.loads(sh(["gh", "search", "prs", "--author=@me", f"--updated={win['date']}..{win['date']}", "--json",
-                                "number,title,url,repository,state,isDraft", "--limit", "30"], env=env) or "[]"):
-            prs.append(f"{(p.get('repository') or {}).get('name', '')} #{p['number']} {p['title']} ({'draft' if p.get('isDraft') else p['state'].lower()}) {p['url']}")
-    except ValueError:
-        pass
-    logs = []
-    for note in glob.glob(os.path.join(VAULT, "Notes/work/*.md")):
-        key = re.match(r"([A-Z]+-\d+)", os.path.basename(note))
-        try:
-            text = open(note).read()
-        except OSError:
-            continue
-        for m in re.finditer(rf"^- {win['date']} \d\d:\d\d · (.+)$", text, re.M):
-            logs.append(f"{key[1] if key else os.path.basename(note)[:-3]}: {m[1]}")
-    slack_done = [f"{h['from']} ({h['channel']}) asked: \"{h['text']}\" ({'I replied in Slack' if h.get('by') == 'sweep' else 'I marked it done'})"
-                  for h in slack_state()["handled"] if win["from"] <= h["at"] <= win["to"]]
-    replies = []
-    try:
-        with open(os.path.join(HOME, ".local/state/lavish-library/jira-activity.json")) as f:
-            activity = json.load(f).get("items", [])
-    except (OSError, ValueError):
-        activity = []
-    for x in activity:
-        if isinstance(x, dict) and win["from"] <= int(x.get("at") or 0) <= win["to"] + DAY:
-            what = {"comment": f"commented: {str(x.get('text', ''))[:200]}",
-                    "description": f"mentioned me in the description: {str(x.get('text', ''))[:200]}"}.get(x.get("kind"), f"moved it {x.get('text', '')}")
-            replies.append(f"{x.get('key')} ({str(x.get('summary', ''))[:80]}) - {x.get('who')} {what}")
-    return {"commits": commits[:80], "prs": prs, "logs": logs[:40], "slack": slack_done[:20], "jira": replies[:20]}
-
-
-def standup_prompt(win, local):
-    def section(title, xs):
-        return f"{title}:\n" + ("\n".join(f"- {x}" for x in xs) if xs else "(none)")
-    return f"""Write my standup answer to "What did you accomplish?" for {win['label']}, {win['date']}. Nobody reads a chat; your answer is the JSON.
-Load the Jira and Slack tools with ToolSearch, then:
-1. Jira: issues assigned to me, or where I am the Developer, that changed status or that I commented on between {win['date']} 00:00 and 23:59 my time. Read only.
-2. Slack: messages I sent in that window (from:me), for work that left no commit: reviews, debugging help, decisions. Read only. Skip this step if the Slack tools are missing.
-
-What I did that day, from local records:
-{section("Commits", local["commits"])}
-
-{section("Pull requests I opened or updated", local["prs"])}
-
-{section("Ticket work log entries", local["logs"])}
-
-{section("Slack asks I handled", local["slack"])}
-
-{section("Others on my Jira tickets (context only, not my work)", local.get("jira", []))}
-
-Write 3 to 7 bullets, one line each, outcome first, grouped by ticket or project where it helps. Name Jira keys and PR numbers.
-Merge the work log entries with the commits instead of repeating them. Skip trivia (formatting, typo fixes, merges).
-A Slack ask earns a bullet only when it was real work (a review, a fix, a decision, an unblock); fold it into the matching
-project bullet when there is one, and leave out acknowledgements and quick answers.
-Plain, direct sentences: no filler, no "successfully", no hype. If something is blocked, end with one line starting "Blocked:".
-Use "Others on my Jira tickets" only to say what I am now waiting on or what got unblocked, naming the person; never as my own work.
-text: just the bullets, each starting with "- ".
-Never post, comment or change anything. If the tools fail, still write from the local records and put one short reason in error."""
-
-
-def standup(force=False):
-    fd = locked("standup")
-    if fd is None:
-        return
-    now = int(time.time())
-    win = window(now)
-    st = load(STANDUP_FILE, {})
-    sid, _ = slot(now)
-    if not force and st.get("date") == win["date"] and edited(st):
-        save(STANDUP_FILE, {**st, "slot": sid})
-        return
-    st.update(running=True, started=now)
-    save(STANDUP_FILE, st)
-    try:
-        out, cost = claude(standup_prompt(win, gather(win)), JIRA_TOOLS + SLACK_TOOLS[:3], STANDUP_SCHEMA,
-                           os.environ.get("FM_INBOX_STANDUP_MODEL", "sonnet"), "1", 420)
-        text = "\n".join(ln for ln in (out.get("text") or "").splitlines() if ln.strip())
-        with open(STANDUP_MD, "w") as f:
-            f.write(text + "\n")
-        st = {**win, "at": now, "slot": sid, "error": out.get("error") or "", "cost": cost, "mtime": os.path.getmtime(STANDUP_MD)}
-        log(f"standup written for {win['date']}, ${cost:.2f}")
-    except (RuntimeError, subprocess.TimeoutExpired) as e:
-        st = {**load(STANDUP_FILE, {}), "error": str(e), "slot": sid}
-        log(f"standup failed: {e}")
-    st.pop("running", None)
-    save(STANDUP_FILE, st)
-
-
-def edited(st):
-    """You changed the draft file since it was written, so the schedule leaves it alone."""
-    try:
-        return abs(os.path.getmtime(STANDUP_MD) - st.get("mtime", 0)) > 1
-    except OSError:
-        return False
-
-
-def standup_due(now):
-    sid, at = slot(now)
-    st = load(STANDUP_FILE, {})
-    return bool(sid) and st.get("slot") != sid and now - at < 12 * 3600
-
-
-def standup_copy():
-    try:
-        text = open(STANDUP_MD).read()
-    except OSError:
-        raise SystemExit("no standup draft yet")
-    subprocess.run(["pbcopy"] if sys.platform == "darwin" else ["wl-copy"], input=text, text=True, check=True)
-
-
 def tick():
     now = int(time.time())
     if slack_due(now):
         slack()
-    if standup_due(now):
-        standup()
 
 
 def main(argv):
@@ -480,10 +302,6 @@ def main(argv):
         slack(force)
     elif cmd == "slack-act" and len(argv) == 3 and argv[1] in ("done", "skip", "undo", "hand"):
         slack_act(argv[1], argv[2])
-    elif cmd == "standup":
-        standup(force)
-    elif cmd == "standup-copy":
-        standup_copy()
     else:
         raise SystemExit(__doc__)
 

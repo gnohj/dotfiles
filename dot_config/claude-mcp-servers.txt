@@ -20,7 +20,7 @@
 #   - atlassian (Jira/Confluence) needs a one-time browser OAuth per config
 #     dir: run /mcp inside Claude and pick Authenticate.
 #   - newrelic (NRQL): Mac work profile only, OAuth via /mcp; Linux would need an API key header.
-#   - slack: Mac work profile only, read by fm-inbox's headless sweep; Slack's own OAuth client, sign in via /mcp (an admin may need to approve the app).
+#   - slack: Mac work profile only, read by slack-asks' headless sweep; Slack's own OAuth client, sign in via /mcp (an admin may need to approve the app).
 
 all   all      http  context7       https://mcp.context7.com/mcp -H 'CONTEXT7_API_KEY: ${CONTEXT7_API_KEY}'
 all   all      http  atlassian      https://mcp.atlassian.com/v2/mcp
