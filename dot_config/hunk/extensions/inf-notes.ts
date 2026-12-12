@@ -1,10 +1,10 @@
-// S sends the notes you wrote with c and have not sent yet to Infinitary as one message: a steer to the task's crewmate (INF_TASK_KEY), else a say to the first mate naming the pull request (FM_HUNK_PR).
+// S sends the notes you wrote with c and have not sent yet to Infinitary as one message: a steer to the task's crewmate (INF_TASK_KEY), else a say to the first mate naming the pull request (HUNK_PR).
 import { execFile } from "node:child_process";
 import type { HunkExtensionAPI } from "hunkdiff/extension";
 
 const TASK = process.env.INF_TASK_KEY ?? "";
-const PR = process.env.FM_HUNK_PR ?? "";
-const TICKET = process.env.FM_HUNK_TICKET ?? "";
+const PR = process.env.HUNK_PR ?? "";
+const TICKET = process.env.HUNK_TICKET ?? "";
 const AXI = process.env.INF_AXI ?? "infinitary-axi";
 const APP_AXI = "/Applications/Infinitary.app/Contents/Resources/axi-bin/infinitary-axi";
 

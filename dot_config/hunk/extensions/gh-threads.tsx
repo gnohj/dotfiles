@@ -1,10 +1,10 @@
-// Read-only GitHub review threads for a PR review opened with FM_HUNK_PR=owner/repo#N: T docks them in a pane, j/k walks them and the diff follows.
+// Read-only GitHub review threads for a PR review opened with HUNK_PR=owner/repo#N: T docks them in a pane, j/k walks them and the diff follows.
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import type { ScrollBoxRenderable } from "@opentui/core";
 import type { ExtensionPaneProps, HunkExtensionAPI } from "hunkdiff/extension";
 import { execFile } from "node:child_process";
 
-const PR = process.env.FM_HUNK_PR ?? "";
+const PR = process.env.HUNK_PR ?? "";
 
 type Comment = { author: string; bot: boolean; body: string; at: string };
 type Thread = {
@@ -140,7 +140,7 @@ async function load(): Promise<void> {
   const [slug, number] = PR.split("#");
   const [owner, name] = (slug ?? "").split("/");
   if (!owner || !name || !number) {
-    setState({ phase: "error", error: `bad FM_HUNK_PR: ${PR}` });
+    setState({ phase: "error", error: `bad HUNK_PR: ${PR}` });
     return;
   }
   setState({ phase: "loading" });
