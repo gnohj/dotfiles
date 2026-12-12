@@ -56,6 +56,28 @@ def log(msg):
         f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S} {msg}\n")
 
 
+ALERTED = os.path.join(STATE, "alerted")
+NOTIFY = os.path.join(HOME, ".local/bin/mac-notify")
+
+
+def alert(problem):
+    """One banner per failure episode; a clean sweep ends the episode."""
+    if os.path.exists(ALERTED):
+        return
+    log(f"alerted: {problem}")
+    with open(ALERTED, "w") as f:
+        f.write(problem)
+    if os.access(NOTIFY, os.X_OK):
+        subprocess.run([NOTIFY, "-t", "Slack asks stopped", "-m", problem, "-g", "slack-asks", "-T", "0"], capture_output=True, check=False)
+
+
+def clear_alert():
+    try:
+        os.remove(ALERTED)
+    except FileNotFoundError:
+        pass
+
+
 def load(path, default):
     try:
         with open(path) as f:
@@ -250,12 +272,17 @@ def slack(force=False):
             notify_asks(st)
             st["status"] = {"connected": True, "error": out.get("error") or "", "at": now, "cost": cost}
         log(f"slack swept: {len(out.get('items') or [])} items, ${cost:.2f}")
-    except (RuntimeError, subprocess.TimeoutExpired) as e:
+    except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
         st = slack_state()
         st["status"] = {**st["status"], "error": str(e), "at": now}
         log(f"slack failed: {e}")
     st["status"].pop("running", None)
     save(SLACK_FILE, st)
+    problem = st["status"].get("error") or ""
+    if problem:
+        alert(problem)
+    else:
+        clear_alert()
 
 
 def slack_act(op, link):
@@ -307,4 +334,8 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    except Exception as e:
+        alert(f"slack-asks crashed: {type(e).__name__}: {e}"[:300])
+        raise
