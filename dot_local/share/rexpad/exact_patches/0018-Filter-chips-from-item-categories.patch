@@ -1,7 +1,7 @@
-From 33127995ff7f308ee9184e5be15499d3bec23a9b Mon Sep 17 00:00:00 2001
+From eaff53bb524fa828756973ead83569984f250049 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sat, 14 Nov 2026 16:28:20 -0600
-Subject: [PATCH 18/57] Filter chips from item categories
+Subject: [PATCH 18/53] Filter chips from item categories
 
 ---
  filter.go | 87 +++++++++++++++++++++++++++++++++++++++++++++++++++++++

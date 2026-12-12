@@ -1,7 +1,7 @@
-From 6b9c5614b89f8c9d14db081a64a5f067ef52e3c1 Mon Sep 17 00:00:00 2001
+From d1b461f6b32f89faefa706def1f9f870adf049cd Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 12:01:17 -0600
-Subject: [PATCH 29/57] Items can carry several filter categories
+Subject: [PATCH 29/53] Items can carry several filter categories
 
 ---
  filter.go | 20 +++++++++++++-------

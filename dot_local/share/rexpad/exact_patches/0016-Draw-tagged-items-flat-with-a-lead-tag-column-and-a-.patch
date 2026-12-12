@@ -1,7 +1,7 @@
-From 3cdc6059a713bcd08499591374f61144bc5a60af Mon Sep 17 00:00:00 2001
+From d65df109a7a0a29012eb58da0c920f7275e71487 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sat, 14 Nov 2026 16:09:27 -0600
-Subject: [PATCH 16/57] Draw tagged items flat with a lead tag column and a
+Subject: [PATCH 16/53] Draw tagged items flat with a lead tag column and a
  whole-item cursor band
 
 ---

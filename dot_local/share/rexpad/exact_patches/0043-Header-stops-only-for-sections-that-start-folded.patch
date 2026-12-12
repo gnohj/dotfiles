@@ -1,7 +1,7 @@
-From 6204ac39dfc79501702f22770df46c1a940ed00c Mon Sep 17 00:00:00 2001
+From 7e8ed54c62cc5dacda0f46f6339eb49bb39493da Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 15:14:29 -0600
-Subject: [PATCH 43/57] Header stops only for sections that start folded
+Subject: [PATCH 43/53] Header stops only for sections that start folded
 
 ---
  view.go | 10 +++++++---

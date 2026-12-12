@@ -1,7 +1,7 @@
-From cfdbf0b3c57917d3ee9e5442565d2df018e01f19 Mon Sep 17 00:00:00 2001
+From bff20143e2e58494181b913941b69443ee8542ef Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 15:24:23 -0600
-Subject: [PATCH 45/57] Single-line cursor band stays see-through
+Subject: [PATCH 45/53] Single-line cursor band stays see-through
 
 ---
  cursor.go | 5 ++++-

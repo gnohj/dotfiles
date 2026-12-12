@@ -1,7 +1,7 @@
-From 295b61cadb0acd68b77427992be8f70306d4d3e6 Mon Sep 17 00:00:00 2001
+From 7b8c95fd7802f1b81290fb57cad000b95f57beb3 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 15:12:12 -0600
-Subject: [PATCH 41/57] Find keeps the cursor; n/N land on matches; headers get
+Subject: [PATCH 41/53] Find keeps the cursor; n/N land on matches; headers get
  the band
 
 ---

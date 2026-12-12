@@ -1,7 +1,7 @@
-From 198c30c03eb2db13eeeffa0ec7d5f788b1eb8798 Mon Sep 17 00:00:00 2001
+From a93a0e72abab55630107dbd4d8fb6f04bf7932e1 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 11:24:45 -0600
-Subject: [PATCH 21/57] Tighten the tab bar over a pinned bar and r ule the bar
+Subject: [PATCH 21/53] Tighten the tab bar over a pinned bar and r ule the bar
  under the filters
 
 ---
@@ -44,7 +44,7 @@ index e5499ec..b7383c0 100644
  	}
  }
 diff --git a/tabs.go b/tabs.go
-index 2682213..f68d0a8 100644
+index 491fd82..44bfb2c 100644
 --- a/tabs.go
 +++ b/tabs.go
 @@ -18,11 +18,12 @@ type tab struct {
@@ -64,7 +64,7 @@ index 2682213..f68d0a8 100644
 +	underlineH  = 2.0
  )
  
- // parseTabs reads "Board=firstmate,Outputs=firstmate.outputs" into tabs.
+ // parseTabs reads "Board=todo,Outputs=todo.outputs" into tabs.
 @@ -85,7 +86,7 @@ func (t *tab) refresh(showing bool) bool {
  
  // tabBar draws the strip: each label, the active one bold and underlined,

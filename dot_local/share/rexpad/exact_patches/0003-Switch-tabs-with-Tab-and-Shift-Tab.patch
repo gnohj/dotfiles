@@ -1,7 +1,7 @@
-From 785fe761ddd24e5dc0d67d1d64114bcba46e2d63 Mon Sep 17 00:00:00 2001
+From 1f7852ab96718b04a73188f75b868a07d4a34376 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Thu, 5 Nov 2026 17:44:05 -0600
-Subject: [PATCH 03/57] Switch tabs with Tab and Shift-Tab
+Subject: [PATCH 03/53] Switch tabs with Tab and Shift-Tab
 
 ---
  keys.go      |  2 ++
@@ -37,7 +37,7 @@ index 2c74f04..e906593 100644
  			return err
  		}
 diff --git a/tabs_test.go b/tabs_test.go
-index 8603ff7..cb042a2 100644
+index b2a0c23..25710e3 100644
 --- a/tabs_test.go
 +++ b/tabs_test.go
 @@ -23,3 +23,19 @@ func TestTabBadge(t *testing.T) {

@@ -1,7 +1,7 @@
-From 4a650f674ff25b29efe3c37277778a18d4f5d412 Mon Sep 17 00:00:00 2001
+From db05dc8ce0b4dbe66ab2efd76d821e279dec9f8b Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 14:25:09 -0600
-Subject: [PATCH 30/57] Tighten the gap under tabs without a pinned strip
+Subject: [PATCH 30/53] Tighten the gap under tabs without a pinned strip
 
 ---
  tabs.go | 4 ++--
@@ -9,7 +9,7 @@ Subject: [PATCH 30/57] Tighten the gap under tabs without a pinned strip
  2 files changed, 3 insertions(+), 2 deletions(-)
 
 diff --git a/tabs.go b/tabs.go
-index c3245bc..10d2a07 100644
+index 6b17e0e..ef3fe5b 100644
 --- a/tabs.go
 +++ b/tabs.go
 @@ -19,8 +19,8 @@ type tab struct {

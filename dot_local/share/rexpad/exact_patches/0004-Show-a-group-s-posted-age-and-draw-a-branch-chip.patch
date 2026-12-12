@@ -1,12 +1,12 @@
-From 00b7a3375ca9de4de842591718031dbe4923341c Mon Sep 17 00:00:00 2001
+From 3b3d63e3ccd4d76115043b33993912ffa29e83ea Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Fri, 6 Nov 2026 09:27:04 -0600
-Subject: [PATCH 04/57] Show a group's posted age and draw a branch chip
+Subject: [PATCH 04/53] Show a group's posted age and draw a branch chip
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
 
-A `{at:EPOCH}` token on a group title renders as "Nm ago" after the title and the viewer redraws it by the minute; the fm-todo board uses it for firstmate's last block. A single-glyph chip reading "⎇" is drawn as a branch icon, like the chat bubble.
+A `{at:EPOCH}` token on a group title renders as "Nm ago" after the title and the viewer redraws it by the minute. A single-glyph chip reading "⎇" is drawn as a branch icon, like the chat bubble.
 ---
  model.go     | 43 +++++++++++++++++++++++++++++++++++++++++--
  render.go    |  5 +++++

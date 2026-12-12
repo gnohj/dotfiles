@@ -1,7 +1,7 @@
-From 19105018b137df1ec80996c117be544f85f50764 Mon Sep 17 00:00:00 2001
+From e953c438ff04053da698925e67f0f672d3f32d9a Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 11:28:30 -0600
-Subject: [PATCH 22/57] Give the bottom pinned bar a solid theme surface
+Subject: [PATCH 22/53] Give the bottom pinned bar a solid theme surface
 
 ---
  filter.go | 3 +++

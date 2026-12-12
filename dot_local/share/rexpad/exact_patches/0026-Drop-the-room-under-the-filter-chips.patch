@@ -1,7 +1,7 @@
-From d1b55ba58a57f1036b2ebc28128f23e58aa61f78 Mon Sep 17 00:00:00 2001
+From 514a957e411eaf11a92445a93145130a658f0c64 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 11:48:09 -0600
-Subject: [PATCH 26/57] Drop the room under the filter chips
+Subject: [PATCH 26/53] Drop the room under the filter chips
 
 ---
  tabs.go | 1 -
@@ -9,7 +9,7 @@ Subject: [PATCH 26/57] Drop the room under the filter chips
  2 files changed, 1 insertion(+), 2 deletions(-)
 
 diff --git a/tabs.go b/tabs.go
-index 0dcafad..2ed2110 100644
+index b1a3a5e..f4b602a 100644
 --- a/tabs.go
 +++ b/tabs.go
 @@ -21,7 +21,6 @@ type tab struct {

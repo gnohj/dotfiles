@@ -1,7 +1,7 @@
-From 9f7c155841dbb6a5fcdf449a0442c1a89525812b Mon Sep 17 00:00:00 2001
+From 974b1b89753b11b32b81c57cfc7c73320c040703 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 14:39:15 -0600
-Subject: [PATCH 34/57] Stronger themed row rules and cursor band
+Subject: [PATCH 34/53] Stronger themed row rules and cursor band
 
 ---
  cursor.go | 4 ++--

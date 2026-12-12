@@ -1,7 +1,7 @@
-From dacbd9c5942a71f10f6fd38e792b2358a187af7a Mon Sep 17 00:00:00 2001
+From 0dc7ced8f7300103e96182c1d4a993f929842351 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Wed, 4 Nov 2026 16:52:45 -0600
-Subject: [PATCH 01/57] Port the local patches onto upstream's item wrapping
+Subject: [PATCH 01/53] Port the local patches onto upstream's item wrapping
 
 Folds the six fork commits (71daee0..cf07466) into one on top of 39dd01a
 "Wrap long items", and drops the fork's parallel wrap and row-height
@@ -23,8 +23,8 @@ Fork features carried over: notes as sub-lines (": ", "| ", "* " sigils,
 "> " details behind a chevron), {{text:color}} chips, links with confirm
 strips and dropdown popovers, emoji, {color} group rings, {folded}
 headings that fold on arrival, the vim-style key cursor, cards, lifted
-grays while unfocused, --zoom / REXPAD_ZOOM, --top, REXPAD_OPEN and the
-$FM_TASK_ID show guard. groupKey moves to lines.go.
+grays while unfocused, --zoom / REXPAD_ZOOM, --top and
+REXPAD_OPEN. groupKey moves to lines.go.
 
 TestItemsWrap, TestFindHighlightsOnWrappedLines and TestDotsFollowTheText
 read lines through the segment wrapper instead of wrapText / itemLines /
@@ -41,7 +41,7 @@ dotsX.
  lines_test.go          | 188 ++++++++++
  main.go                |  40 ++-
  model.go               |  68 +++-
- pane.go                |   8 +-
+ pane.go                |   5 -
  popover.go             | 300 ++++++++++++++++
  render.go              |  75 ++--
  skills/rexpad/SKILL.md |   3 +
@@ -50,7 +50,7 @@ dotsX.
  todo_test.go           |  76 +++-
  view.go                | 459 ++++++++++++++++++++++--
  wrap.go                |  76 +---
- 20 files changed, 3016 insertions(+), 187 deletions(-)
+ 20 files changed, 3013 insertions(+), 187 deletions(-)
  create mode 100644 cursor.go
  create mode 100644 emoji.go
  create mode 100644 lines.go
@@ -2044,20 +2044,10 @@ index 2f8aa75..f710262 100644
  	}
  	return b.String()
 diff --git a/pane.go b/pane.go
-index 4e5fa63..ad48408 100644
+index 4e5fa63..ea2f282 100644
 --- a/pane.go
 +++ b/pane.go
-@@ -56,6 +56,9 @@ type showOptions struct {
- }
- 
- func showPane(name string, opt showOptions) error {
-+	if os.Getenv("FM_TASK_ID") != "" {
-+		return errors.New("not opening a pane in a firstmate crewmate ($FM_TASK_ID is set): it would keep the task tab open after teardown")
-+	}
- 	if id, ok := viewerOpen(name); ok {
- 		fmt.Println(id)
- 		return nil
-@@ -85,11 +88,6 @@ func showPane(name string, opt showOptions) error {
+@@ -85,11 +85,6 @@ func showPane(name string, opt showOptions) error {
  		return errors.New("rex split printed no block ID")
  	}
  	id := lines[len(lines)-1]

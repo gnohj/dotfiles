@@ -1,7 +1,7 @@
-From edbd78d9282be468d6d2a399c67af5bcb845245f Mon Sep 17 00:00:00 2001
+From 067fb1ea6ebd7667895556c056be266572b3eca9 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 14:28:24 -0600
-Subject: [PATCH 31/57] Tighter gaps under the tabs and between sections
+Subject: [PATCH 31/53] Tighter gaps under the tabs and between sections
 
 ---
  render.go | 7 ++++++-

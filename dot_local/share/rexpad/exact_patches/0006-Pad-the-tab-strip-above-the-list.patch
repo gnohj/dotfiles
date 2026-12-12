@@ -1,14 +1,14 @@
-From cddf23407675f867cf3cd33bbf66270ebedae102 Mon Sep 17 00:00:00 2001
+From f2153c33aa101f71f627d878978c57e2aac04c34 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Fri, 6 Nov 2026 09:50:52 -0600
-Subject: [PATCH 06/57] Pad the tab strip above the list
+Subject: [PATCH 06/53] Pad the tab strip above the list
 
 ---
  tabs.go | 10 ++++++----
  1 file changed, 6 insertions(+), 4 deletions(-)
 
 diff --git a/tabs.go b/tabs.go
-index 3005832..32a5d0f 100644
+index 2c1ec8f..2ff62a5 100644
 --- a/tabs.go
 +++ b/tabs.go
 @@ -18,7 +18,8 @@ type tab struct {

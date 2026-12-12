@@ -1,7 +1,7 @@
-From 123ce8a8cdbb144c2cda029da5ffe2695b063f44 Mon Sep 17 00:00:00 2001
+From 18c38515a01e131a9ea6aa1215c676a12116f91f Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Fri, 6 Nov 2026 11:58:55 -0600
-Subject: [PATCH 09/57] Let a menu row carry its own tag
+Subject: [PATCH 09/53] Let a menu row carry its own tag
 
 ---
  popover.go    | 19 ++++++++++++++-----

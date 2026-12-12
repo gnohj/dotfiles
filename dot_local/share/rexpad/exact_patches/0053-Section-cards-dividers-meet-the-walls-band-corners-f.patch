@@ -1,7 +1,7 @@
-From 1efb379afe10a500aa4857cdd6c54d13da50b05b Mon Sep 17 00:00:00 2001
+From 16f700f1a420da58d2d27e5e2744ed7e47bf7a0c Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 16:37:08 -0600
-Subject: [PATCH 56/57] Section cards: dividers meet the walls, band corners
+Subject: [PATCH 53/53] Section cards: dividers meet the walls, band corners
  follow position
 
 ---
@@ -36,7 +36,7 @@ index b15de19..3004e81 100644
  
  // footerCard draws the bottom pinned bar's card: the footer tint, with the cursor band's radius and border, from top to bot.
 diff --git a/render.go b/render.go
-index 5ff1df9..44bd33b 100644
+index 987b508..2980c52 100644
 --- a/render.go
 +++ b/render.go
 @@ -188,6 +188,11 @@ type renderer struct {
@@ -51,7 +51,7 @@ index 5ff1df9..44bd33b 100644
  	// expanded holds the detail keys the viewer has opened.
  	expanded map[string]bool
  	pop      *popover
-@@ -396,6 +401,7 @@ func (r *renderer) Render(l *List, widthPx, heightPx int, offset float64) *image
+@@ -394,6 +399,7 @@ func (r *renderer) Render(l *List, widthPx, heightPx int, offset float64) *image
  
  	left := marginLeft
  	right := float64(widthPx)/s - marginRight
@@ -59,7 +59,7 @@ index 5ff1df9..44bd33b 100644
  	for i, rw := range rows {
  		center, open := rw.center, 1.0
  		if geo != nil {
-@@ -427,6 +433,7 @@ func (r *renderer) Render(l *List, widthPx, heightPx int, offset float64) *image
+@@ -425,6 +431,7 @@ func (r *renderer) Render(l *List, widthPx, heightPx int, offset float64) *image
  		draw.DrawMask(img, clip, layer, clip.Min, fade, image.Point{}, draw.Over)
  	}
  	r.sectionBoxes(img, rows, geo, left, right, offset)
@@ -67,7 +67,7 @@ index 5ff1df9..44bd33b 100644
  	if g := r.ring; g != nil && g.alpha > 0 {
  		r.outline(img, left, right, g.y-offset, g.extra, g.grow, g.alpha)
  	}
-@@ -467,6 +474,7 @@ func (r *renderer) row(img *image.RGBA, i int, rw row, left, right, cy float64)
+@@ -465,6 +472,7 @@ func (r *renderer) row(img *image.RGBA, i int, rw row, left, right, cy float64)
  			r.fillRect(img, left, cy+dividerOffset, right, cy+dividerOffset+1, r.pal.divider)
  		}
  	case rowItem:
@@ -75,7 +75,7 @@ index 5ff1df9..44bd33b 100644
  		if rw.rule {
  			r.fillRect(img, left, cy-itemPitch/2, right, cy-itemPitch/2+1, r.ruleColor())
  		}
-@@ -537,8 +545,11 @@ func (r *renderer) item(img *image.RGBA, it *Item, left, right, cy float64, mark
+@@ -535,8 +543,11 @@ func (r *renderer) item(img *image.RGBA, it *Item, left, right, cy float64, mark
  	}
  	if it.lines.lead != nil {
  		r.leadTag(img, *it.lines.lead, left, cy)
@@ -88,7 +88,7 @@ index 5ff1df9..44bd33b 100644
  		r.flatText(img, it, left, right, cy, marks)
  		return
  	}
-@@ -789,6 +800,18 @@ func arc(pts [][2]float64, cx, cy, rad, a0, a1 float64) [][2]float64 {
+@@ -787,6 +798,18 @@ func arc(pts [][2]float64, cx, cy, rad, a0, a1 float64) [][2]float64 {
  	return pts
  }
  
@@ -108,10 +108,10 @@ index 5ff1df9..44bd33b 100644
  	rad = math.Max(0, math.Min(rad, math.Min(x1-x0, y1-y0)/2))
  	var pts [][2]float64
 diff --git a/view.go b/view.go
-index e76738c..89c950f 100644
+index af11439..89ca07f 100644
 --- a/view.go
 +++ b/view.go
-@@ -963,14 +963,18 @@ func runView(name string, opt viewOptions) error {
+@@ -961,14 +961,18 @@ func runView(name string, opt viewOptions) error {
  						// A flat item lights up whole, so the band spans every line of the cursor's item.
  						top, bot := tl.base-baselineOffset-lineH/2-2, tl.base-baselineOffset+lineH/2+2
  						flat := tl.flat || strings.HasPrefix(tl.toggle, groupToggle)
@@ -131,7 +131,7 @@ index e76738c..89c950f 100644
  							}
  						}
  						y0, y1 := top*scale-float64(offsetPx), bot*scale-float64(offsetPx)
-@@ -981,7 +985,7 @@ func runView(name string, opt viewOptions) error {
+@@ -979,7 +983,7 @@ func runView(name string, opt viewOptions) error {
  							key = fmt.Sprint(tc.line, tc.col, row, col, wc, hc, offsetPx, pal, scale, linesKey, inside)
  							if key != curKey || force {
  								img = image.NewRGBA(image.Rect(0, 0, wc*cellW, hc*cellH))

@@ -1,7 +1,7 @@
-From ccb6db901dbf4057c981a33d6d20df26e68d7a01 Mon Sep 17 00:00:00 2001
+From 62248f3edcffa026f4808207325f74cba0addb84 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 11:46:12 -0600
-Subject: [PATCH 25/57] Tab counts, padded and indented filter chip s, keep
+Subject: [PATCH 25/53] Tab counts, padded and indented filter chip s, keep
  scroll, top pins in the tab strip, solid footer
 
 ---
@@ -24,7 +24,7 @@ index d5f90db..2f3baf6 100644
  	if _, _, ok := leadOf(it.Text); ok {
  		return leadTextX
 diff --git a/tabs.go b/tabs.go
-index be1d0f5..0dcafad 100644
+index 4885bf7..b1a3a5e 100644
 --- a/tabs.go
 +++ b/tabs.go
 @@ -13,15 +13,18 @@ import (

@@ -1,7 +1,7 @@
-From 38660994f581758293a0aff3a37ae7e18f8ba5cc Mon Sep 17 00:00:00 2001
+From edb23da4ed97e6b2274f8c6d724de66dc98160b7 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 14:48:00 -0600
-Subject: [PATCH 36/57] Rex-style cursor band and a copy confirmation
+Subject: [PATCH 36/53] Rex-style cursor band and a copy confirmation
 
 ---
  cursor.go |  8 +++++++-
@@ -31,7 +31,7 @@ index a9a9d57..cf0c898 100644
  func (r *renderer) cursorColor() color.RGBA {
  	if r.pal.cursor.A != 0 {
 diff --git a/tabs.go b/tabs.go
-index 10d2a07..fc84a2a 100644
+index ef3fe5b..a284d93 100644
 --- a/tabs.go
 +++ b/tabs.go
 @@ -181,6 +181,13 @@ func (r *renderer) tabBar(tabs []*tab, active, widthPx, heightPx int, pad float6

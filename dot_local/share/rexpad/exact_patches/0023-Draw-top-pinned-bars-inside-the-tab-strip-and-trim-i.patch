@@ -1,7 +1,7 @@
-From fbc0d235bbf6ba2f3c6b7d5b7b0316c0c689be1f Mon Sep 17 00:00:00 2001
+From 65f34c50a144dc8488eb7f62b9874b2a014f74a1 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 11:32:53 -0600
-Subject: [PATCH 23/57] Draw top pinned bars inside the tab strip and trim its
+Subject: [PATCH 23/53] Draw top pinned bars inside the tab strip and trim its
  top room
 
 ---
@@ -10,7 +10,7 @@ Subject: [PATCH 23/57] Draw top pinned bars inside the tab strip and trim its
  2 files changed, 61 insertions(+), 20 deletions(-)
 
 diff --git a/tabs.go b/tabs.go
-index f68d0a8..be1d0f5 100644
+index 44bfb2c..4885bf7 100644
 --- a/tabs.go
 +++ b/tabs.go
 @@ -20,7 +20,7 @@ type tab struct {

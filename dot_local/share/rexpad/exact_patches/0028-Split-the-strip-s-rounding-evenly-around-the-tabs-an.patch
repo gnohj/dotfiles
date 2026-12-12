@@ -1,7 +1,7 @@
-From 3ea84704a10cd3f00b5f3abca8bef8a36f4dca23 Mon Sep 17 00:00:00 2001
+From a4e1a7f0518378063833fd794bdcad9b754438c0 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 11:51:55 -0600
-Subject: [PATCH 28/57] Split the strip's rounding evenly around the tabs and
+Subject: [PATCH 28/53] Split the strip's rounding evenly around the tabs and
  chips
 
 ---
@@ -10,7 +10,7 @@ Subject: [PATCH 28/57] Split the strip's rounding evenly around the tabs and
  2 files changed, 9 insertions(+), 7 deletions(-)
 
 diff --git a/tabs.go b/tabs.go
-index 2ed2110..c3245bc 100644
+index f4b602a..6b17e0e 100644
 --- a/tabs.go
 +++ b/tabs.go
 @@ -20,7 +20,7 @@ type tab struct {

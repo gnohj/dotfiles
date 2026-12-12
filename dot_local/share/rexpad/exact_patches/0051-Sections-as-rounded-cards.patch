@@ -1,7 +1,7 @@
-From 4c9f2811e0d75c8ff6335d2f369ec9a671309ad6 Mon Sep 17 00:00:00 2001
+From cbbe750ce1cbff4571ef0195f7c48b2e396cbff1 Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Sun, 15 Nov 2026 16:32:45 -0600
-Subject: [PATCH 54/57] Sections as rounded cards
+Subject: [PATCH 51/53] Sections as rounded cards
 
 ---
  cursor.go    |  4 ++--
@@ -32,7 +32,7 @@ index 19571b2..b15de19 100644
  	r.fillRing(img, roundRect(x0, top, x1, bot, bandRadius), roundRect(x0+1, top+1, x1-1, bot-1, bandRadius-1), mix(footerFill(r.pal), r.pal.text, 0.14))
  }
 diff --git a/render.go b/render.go
-index be402ef..5ff1df9 100644
+index 817b945..987b508 100644
 --- a/render.go
 +++ b/render.go
 @@ -26,8 +26,10 @@ const (
@@ -48,7 +48,7 @@ index be402ef..5ff1df9 100644
  	marginTop   = itemPitch/2 - 2 // center line of the first row
  	marginBot   = 0.0
  
-@@ -424,6 +426,7 @@ func (r *renderer) Render(l *List, widthPx, heightPx int, offset float64) *image
+@@ -422,6 +424,7 @@ func (r *renderer) Render(l *List, widthPx, heightPx int, offset float64) *image
  		fade := image.NewUniform(color.Alpha{uint8(math.Round(255 * open * open))})
  		draw.DrawMask(img, clip, layer, clip.Min, fade, image.Point{}, draw.Over)
  	}
@@ -56,7 +56,7 @@ index be402ef..5ff1df9 100644
  	if g := r.ring; g != nil && g.alpha > 0 {
  		r.outline(img, left, right, g.y-offset, g.extra, g.grow, g.alpha)
  	}
-@@ -483,6 +486,35 @@ func (r *renderer) ruleColor() color.RGBA {
+@@ -481,6 +484,35 @@ func (r *renderer) ruleColor() color.RGBA {
  	return mix(r.pal.bg, r.pal.text, share)
  }
  

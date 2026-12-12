@@ -1,7 +1,7 @@
-From 1f440085460c1a13c87421c4b8e92b096c3f2000 Mon Sep 17 00:00:00 2001
+From e65750f99fefdbf3a8d9822dd18c86eb4e52fd3a Mon Sep 17 00:00:00 2001
 From: gnohj <gnohj@users.noreply.github.com>
 Date: Mon, 9 Nov 2026 21:38:39 -0600
-Subject: [PATCH 15/57] Pass the fork's zoom, fade and open settings to the
+Subject: [PATCH 15/53] Pass the fork's zoom, fade and open settings to the
  viewer pane
 
 ---
@@ -9,7 +9,7 @@ Subject: [PATCH 15/57] Pass the fork's zoom, fade and open settings to the
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/pane.go b/pane.go
-index ad48408..e973e85 100644
+index ea2f282..171eae3 100644
 --- a/pane.go
 +++ b/pane.go
 @@ -33,7 +33,7 @@ func viewerOpen(name string) (string, bool) {
