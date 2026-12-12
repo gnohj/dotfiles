@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# 🧠 for /i-have-adhd, 🐴 for /ponytail or a firstmate ponytail brief; the transcript is the only truthful source.
+# 🧠 for /i-have-adhd or its review-agent brief, 🐴 for /ponytail; the transcript is the only truthful source.
 import json
 import mmap
 import sys
@@ -10,7 +10,6 @@ ADHD_ON = (
     b'"content":"<command-message>i-have-adhd</command-message>',
 )
 PONY_ON = (b'"content":"<command-message>ponytail</command-message>',)
-PONY_BRIEF = b"Apply the ponytail ruleset to this task at intensity"
 ADHD_BRIEF = b"Apply the i-have-adhd output rules to this session"
 CONTENT = b'"content":"'
 USER_LINE = b'"type":"user"'
@@ -61,7 +60,7 @@ def main():
         adhd = max(last_of(data, ADHD_ON), last_in_user_line(data, ADHD_BRIEF)) > max(
             normal_off, last_structural_phrase(data, b"stop adhd mode")
         )
-        pony = max(last_of(data, PONY_ON), last_in_user_line(data, PONY_BRIEF)) > max(
+        pony = last_of(data, PONY_ON) > max(
             normal_off, last_structural_phrase(data, b"stop ponytail")
         )
 
