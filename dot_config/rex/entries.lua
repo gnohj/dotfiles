@@ -125,7 +125,7 @@ function M.setup()
     category = "Sessions",
     run = function(ctx)
       sessions.leave_session(ctx)
-      c.popup(ctx, 0.39, 0.25, { "/bin/sh", "-c", 'PATH="$HOME/.local/bin/mux/rex/sesh-shim:$PATH" "$HOME/.local/share/mise/installs/github-joshmedeski-sesh/latest/sesh" picker; exec "${REX_BIN_DIR:+$REX_BIN_DIR/}rex" do -s "${REX_SESSION:-$REX_BLOCK}" -b "$REX_BLOCK" close_pane' }, { label = "sesh" })
+      c.popup(ctx, 0.39, 0.25, { "/bin/sh", "-c", 'PATH="$HOME/.local/bin/mux/rex/sesh-shim:$PATH" SESH_NO_UPDATE_NOTIFIER=1 "$HOME/.local/share/mise/installs/github-joshmedeski-sesh/latest/sesh" picker; exec "${REX_BIN_DIR:+$REX_BIN_DIR/}rex" do -s "${REX_SESSION:-$REX_BLOCK}" -b "$REX_BLOCK" close_pane' }, { label = "sesh" })
     end,
   }
 
