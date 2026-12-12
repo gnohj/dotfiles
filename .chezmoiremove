@@ -388,3 +388,18 @@ scripts/open-tmux-attach.sh
 
 # billing-watch and the resource report retired: nothing publishes to the Lavish Library on a schedule.
 .local/bin/billing-watch
+
+# Firstmate launchers, fleet tools and the calm statusline widget retired; Infinitary keeps fm-inbox.
+.local/bin/fm
+.local/bin/fmw
+.local/bin/fmp
+.local/bin/fmo
+.local/bin/fm-account-converge
+.local/bin/fm-compass
+.local/bin/fm-crew-ponytail
+.local/bin/fm-fleet
+.local/bin/fm-fleet-converge
+.local/bin/fm-goto
+.local/bin/fm-primary
+.local/bin/fm-state
+.local/bin/claude-calm-state
