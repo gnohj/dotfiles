@@ -280,7 +280,7 @@ do_mail_open() {
   set +f
   for file in "$MAIL_DIR"/????????-????-????-????-????????????/Inbox.mbox/*/Data"$sub"/Messages/{"$1.emlx","$1.partial.emlx"}; do
     [ -f "$file" ] || continue
-    mid="$(head -c 8000 "$file" | LC_ALL=C awk 'tolower($0) ~ /^message-id:[ \\t]*<[^>\\r]+>/ && match($0, /<[^>\\r]+>/) { print substr($0, RSTART, RLENGTH); exit }')"
+    mid="$(head -c 8000 "$file" | LC_ALL=C awk 'tolower($0) ~ /^message-id:[ \t]*<[^>\r]+>/ && match($0, /<[^>\r]+>/) { print substr($0, RSTART, RLENGTH); exit }')"
     [ -n "$mid" ] && break
   done
   [ -n "$mid" ] || die "Could not find this message in Apple Mail."
