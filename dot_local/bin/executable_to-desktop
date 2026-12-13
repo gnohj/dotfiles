@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # to-desktop <verb> [args] — land an effect on the machine you are sitting at.
-# usage: to-desktop open [--background] <url> | to-desktop clip <text|-> | to-desktop paste | to-desktop paste-image | to-desktop notify <title|-> <message> | to-desktop browser-debug | to-desktop active-tab | to-desktop media <path>
+# usage: to-desktop open [--background] <url> | to-desktop clip <text|-> | to-desktop paste | to-desktop paste-image | to-desktop notify <title|-> <message> | to-desktop browser-debug | to-desktop active-tab | to-desktop media <path> | to-desktop helium-work <url> | to-desktop rex-front | to-desktop idle
 #
 # One file is sender, receiver, and (as --forced) the restricted ssh entry point, because chezmoi
 # deploys it to every machine. Machine routing only - which multiplexer is live is `mux`'s question.
@@ -148,7 +148,8 @@ do_open() {
 }
 
 do_clip() {
-  if command -v pbcopy >/dev/null 2>&1; then printf '%s' "$1" | pbcopy
+  # pbcopy reads the locale's encoding, and an ssh or service environment may have none.
+  if command -v pbcopy >/dev/null 2>&1; then printf '%s' "$1" | LANG=en_US.UTF-8 pbcopy
   elif command -v wl-copy >/dev/null 2>&1; then printf '%s' "$1" | wl-copy
   elif command -v xclip >/dev/null 2>&1; then printf '%s' "$1" | xclip -selection clipboard
   else osc_clip "$1"; fi
@@ -207,12 +208,34 @@ APPLESCRIPT
   return 0
 }
 
-# active-tab / paste / paste-image need a value back, so unlike open/clip/notify they can't ride the tty: OSC 52 and kitty rc are one-way.
+mac_only() { [ "$(uname -s)" = Darwin ] || die "$1: workstation is not macOS"; }
+
+# The panels' Work profile, found by its name in Helium's own list so a moved profile folder still opens.
+do_helium_work() {
+  mac_only helium-work
+  local dir
+  dir="$(jq -r 'first(.profile.info_cache // {} | to_entries[] | select(.value.name // "" | tostring | test("^\\s*work\\s*$"; "i")) | .key) // empty' "$HOME/Library/Application Support/net.imput.helium/Local State" 2>/dev/null)"
+  [ -n "$dir" ] || die "No Work profile found in Helium."
+  open -na /Applications/Helium.app --args "--profile-directory=$dir" "$1" || die "Helium did not open."
+}
+
+do_rex_front() { mac_only rex-front; open -a Rex; }
+
+do_idle() {
+  mac_only idle
+  ioreg -c IOHIDSystem -d 4 -r -k HIDIdleTime | awk -F'= ' '/"HIDIdleTime"/ { printf "%d\n", $2 / 1e9; found = 1; exit } END { exit !found }'
+}
+
+# For calls that need the answer or the exit status back: OSC 52 and kitty rc are one-way.
 relay_read() {
-  local host
+  local host arg
   host="$(relay_host)"
   [ -n "$host" ] || die "$1: nobody is attached to relay to"
-  ssh -o BatchMode=yes -o ConnectTimeout=5 "$host" "$1"
+  # Refused, not quoted: the forced entry re-splits on whitespace, so such an arg would arrive torn in half.
+  for arg in "$@"; do
+    case "$arg" in *[[:space:]]* | *[[:cntrl:]]*) die "$1: an argument with spaces cannot cross" 2 ;; esac
+  done
+  ssh -o BatchMode=yes -o ConnectTimeout=5 "$host" "$@"
 }
 
 do_notify() {
@@ -274,7 +297,7 @@ ship() {
   printf '\033P@kitty-cmd{"cmd":"launch","version":[0,26,0],"no_response":true,"payload":{"args":["open",%s"%s"],"type":"background"}}\033\\' "$bg" "$2" >/dev/tty 2>/dev/null || return 1
 }
 
-verb="${1:-}"; [ -n "$verb" ] || die "missing verb (open | clip | paste | paste-image | notify | browser-debug | active-tab)" 2
+verb="${1:-}"; [ -n "$verb" ] || die "missing verb (open | clip | paste | paste-image | notify | browser-debug | active-tab | helium-work | rex-front | idle)" 2
 shift
 
 # Restricted ssh entry: authorized_keys forces this, so $SSH_ORIGINAL_COMMAND is re-parsed against the same verbs.
@@ -291,7 +314,7 @@ if [ "$verb" = --forced ]; then
   verb="${1:-}"; [ -n "$verb" ] || die "forced: empty command" 2
   shift
   # SAFETY: paste/paste-image hand the workstation's whole clipboard to the key holder, one step wider than active-tab.
-  case "$verb" in open | clip | paste | paste-image | notify | browser-debug | active-tab | media-recv) ;; *) die "forced: verb not permitted: $verb" 2 ;; esac
+  case "$verb" in open | clip | paste | paste-image | notify | browser-debug | active-tab | media-recv | helium-work | rex-front | idle) ;; *) die "forced: verb not permitted: $verb" 2 ;; esac
   at_desktop || die "forced mode only runs on the workstation" 2
 fi
 
@@ -316,8 +339,16 @@ case "$verb" in
     ;;
   clip)
     text="${1:?to-desktop clip: missing <text|->}"
-    [ "$text" = - ] && text="$(cat)"
-    if at_desktop; then do_clip "$text"; else ship clip "$text" || osc_clip "$text"; fi
+    stdin=0
+    [ "$text" = - ] && { text="$(cat)"; stdin=1; }
+    if at_desktop; then
+      do_clip "$text"
+    elif [ "$stdin" = 1 ] && [ ! -t 1 ]; then
+      # OSC 52 on a captured stdout reaches no terminal, so a panel server's copy goes over ssh.
+      printf '%s' "$text" | relay_read clip -
+    else
+      ship clip "$text" || osc_clip "$text"
+    fi
     ;;
   paste)
     if at_desktop; then do_paste; else relay_read paste; fi
@@ -338,6 +369,17 @@ case "$verb" in
     ;;
   active-tab)
     if at_desktop; then do_active_tab; else relay_read active-tab; fi
+    ;;
+  helium-work)
+    url="${1:?to-desktop helium-work: missing <url>}"
+    valid_url "$url" || die "refusing non-http(s) url: $url" 2
+    if at_desktop; then do_helium_work "$url"; else relay_read helium-work "$url"; fi
+    ;;
+  rex-front)
+    if at_desktop; then do_rex_front; else relay_read rex-front; fi
+    ;;
+  idle)
+    if at_desktop; then do_idle; else relay_read idle; fi
     ;;
   media)
     path="${1:?to-desktop media: missing <path>}"
@@ -368,5 +410,5 @@ case "$verb" in
     cat > "$MEDIA_DIR/$name" || die "media-recv: write failed"
     do_media "$MEDIA_DIR/$name"
     ;;
-  *) die "unknown verb '$verb' (open | clip | paste | paste-image | notify | browser-debug | active-tab | media)" 2 ;;
+  *) die "unknown verb '$verb' (open | clip | paste | paste-image | notify | browser-debug | active-tab | media | helium-work | rex-front | idle)" 2 ;;
 esac
