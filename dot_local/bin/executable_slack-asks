@@ -111,7 +111,9 @@ def claude(prompt, tools, schema, model, budget, timeout):
     os.makedirs(os.path.join(STATE, "claude"), exist_ok=True)
     args = [CLAUDE, "-p", prompt, "--model", model, "--tools", "ToolSearch", "--allowedTools", ",".join(["ToolSearch", *tools]),
             "--output-format", "json", "--no-session-persistence", "--max-budget-usd", budget, "--json-schema", json.dumps(schema)]
-    env = {**os.environ, "CLAUDE_ACCOUNT": "work"}
+    # Inherited from Infinitary, these make the claude wrapper skip the work account.
+    env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_ENTRYPOINT")}
+    env["CLAUDE_ACCOUNT"] = "work"
     r = subprocess.run(args, capture_output=True, text=True, timeout=timeout, cwd=os.path.join(STATE, "claude"), env=env)
     try:
         out = json.loads(r.stdout)
