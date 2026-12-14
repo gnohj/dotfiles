@@ -8,7 +8,7 @@ _self="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
 _real_claude() {
   local c d
   if command -v mise >/dev/null 2>&1; then
-    c="$(mise which claude 2>/dev/null || true)"
+    c="$(cd "$HOME" && mise which claude 2>/dev/null || true)"
     [ -n "$c" ] && [ -x "$c" ] && {
       printf '%s' "$c"
       return
