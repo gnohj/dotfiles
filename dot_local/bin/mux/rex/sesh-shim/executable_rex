@@ -21,6 +21,15 @@ resolve() {
   esac
 }
 
+# An offline Tailscale peer costs sesh ~2s and rex 10s per call, so a host Tailscale already knows is down is skipped.
+host_down() {
+  local fqdn
+  command -v tailscale >/dev/null 2>&1 || return 1
+  fqdn=$(rex --autostart=false hosts --json 2>/dev/null | jq -r --arg h "$1" 'first(.hosts[]? | select(.host.label == $h) | .host.endpoints[0]) // empty' | sed -E 's#^[a-z]+://##; s#[:/].*##')
+  [ -n "$fqdn" ] || return 1
+  tailscale status --json 2>/dev/null | jq -e --arg d "$fqdn." 'any(.Peer[]?; .DNSName == $d and .Online != true)' >/dev/null
+}
+
 # A rex_host entry that owns the label on a host keeps that session its own, so x/z and hm/h stay apart.
 remote_twin() {
   local entries host id
@@ -28,6 +37,7 @@ remote_twin() {
   jq -e --arg n "$1" 'any(.[]; .name == $n and .rex_host == null)' <<<"$entries" >/dev/null || return 1
   while IFS= read -r host; do
     jq -e --arg n "$1" --arg h "$host" 'any(.[]; .rex_host == $h and (.rex_label // .name) == $n)' <<<"$entries" >/dev/null && continue
+    host_down "$host" && continue
     id=$(server=(-S "$host") && resolve "$1")
     case "$id" in session:*) printf '%s~%s' "$(jq -rn --arg h "$host" '$h | gsub("[^A-Za-z0-9]"; "-")')" "${id#session:}" && return 0 ;; esac
   done < <(timeout 2 rex --autostart=false hosts --json 2>/dev/null | jq -r '.hosts[]?.host.label')
@@ -42,6 +52,11 @@ while :; do
     *) break ;;
   esac
 done
+
+if [ ${#server[@]} -gt 0 ] && host_down "${server[1]}"; then
+  echo "Error: host \"${server[1]}\" is offline in Tailscale" >&2
+  exit 1
+fi
 
 case "${1:-} ${2:-}" in
   "session ls")
