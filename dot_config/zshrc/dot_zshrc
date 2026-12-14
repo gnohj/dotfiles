@@ -118,7 +118,6 @@ if [[ "$OSTYPE" == darwin* ]]; then _update_repo_slugs+=(gnohj/wallpapers); fi
 
 _update_summary_repos() {
   print -l "$HOME/.local/share/chezmoi" "$HOME/Developer/${(@)^_update_repo_slugs:t}"
-  [[ -d "$HOME/Developer/rexpad/.git" ]] && print "$HOME/Developer/rexpad"
   return 0
 }
 
@@ -282,7 +281,6 @@ update() {
     print -P "%F{8}(skip git pulls - git not installed)%f"
   fi
   [ -x "$HOME/.local/bin/wallpapers-link" ] && { "$HOME/.local/bin/wallpapers-link" || failed+=("wallpapers link"); }
-  [ -x "$HOME/.local/bin/rexpad-update" ] && { "$HOME/.local/bin/rexpad-update" || failed+=("rexpad rebuild"); }
   [ -x "$HOME/.local/bin/rex-types-update" ] && { "$HOME/.local/bin/rex-types-update" || failed+=("rex types"); }
   [ -x "$HOME/.local/bin/sketchybar-update" ] && { "$HOME/.local/bin/sketchybar-update" || failed+=("sketchybar rebuild"); }
   # After the pulls, so the divergence check sees the fresh monorepo copy; silent when nothing is wrong.
@@ -848,9 +846,6 @@ export YSU_IGNORED_ALIASES=("vi" "vim")
 
 # Wrap yazi to preserve cwd when opening files in nvim
 alias y='YAZI_START_DIR="$PWD" yazi'
-
-# Open the rexpad list named after the current directory
-alias rpad='rexpad --list "cwd-$(basename "$PWD")" show --ratio 20'
 
 # launcher runs one inline pass, ql the persistent quake loop; both are launcher.sh.
 alias launcher='~/.config/launcher/launcher.sh'

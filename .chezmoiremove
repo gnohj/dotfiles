@@ -406,3 +406,7 @@ scripts/open-tmux-attach.sh
 
 # fm-inbox renamed slack-asks, Slack only; the Standup panel owns the standup draft.
 .local/bin/fm-inbox
+
+# rexpad retired: no longer cloned, patched or rebuilt.
+.local/bin/rexpad
+.local/bin/rexpad-update
