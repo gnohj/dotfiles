@@ -8,6 +8,21 @@ bare='sub("^[^[:alnum:]]*"; "")'
 plain_glyph="✨"
 fresh_dir="${XDG_STATE_HOME:-$HOME/.local/state}/sesh-shim"
 twin_dir="$fresh_dir/twin"
+hosts_dir="$fresh_dir/hosts"
+now=$(date +%s)
+
+host_file() {
+  printf '%s/%s.%s' "$hosts_dir" "${1//[^A-Za-z0-9]/-}" "$2"
+}
+
+fresh() {
+  local stamp
+  [ -f "$1" ] && read -r stamp <"$1" && [ $((now - stamp)) -lt "$2" ]
+}
+
+remember() {
+  mkdir -p "$hosts_dir" && printf '%s\n%s\n' "$now" "$2" >"$1.$$" && mv -f "$1.$$" "$1"
+}
 
 resolve() {
   case "$1" in
@@ -22,12 +37,24 @@ resolve() {
 }
 
 # An offline Tailscale peer costs sesh ~2s and rex 10s per call, so a host Tailscale already knows is down is skipped.
-host_down() {
+tailscale_down() {
   local fqdn
   command -v tailscale >/dev/null 2>&1 || return 1
   fqdn=$(rex --autostart=false hosts --json 2>/dev/null | jq -r --arg h "$1" 'first(.hosts[]? | select(.host.label == $h) | .host.endpoints[0]) // empty' | sed -E 's#^[a-z]+://##; s#[:/].*##')
   [ -n "$fqdn" ] || return 1
   tailscale status --json 2>/dev/null | jq -e --arg d "$fqdn." 'any(.Peer[]?; .DNSName == $d and .Online != true)' >/dev/null
+}
+
+host_down() {
+  local file state=up
+  file=$(host_file "$1" down)
+  if fresh "$file" 10; then
+    state=$(sed -n 2p "$file")
+  else
+    tailscale_down "$1" && state=down
+    remember "$file" "$state"
+  fi
+  [ "$state" = down ]
 }
 
 # A rex_host entry that owns the label on a host keeps that session its own, so x/z and hm/h stay apart.
@@ -53,6 +80,13 @@ while :; do
   esac
 done
 
+snapshot=""
+if [ "${1:-} ${2:-}" = "do -e" ] && [[ "${3:-}" == *session.attach_all* ]]; then
+  # A remote host's list is reused for 15s: sesh lists every host again on select, and the switch itself looks the session up live.
+  [ ${#server[@]} -gt 0 ] && snapshot=$(host_file "${server[1]}" snapshot)
+  [ -n "$snapshot" ] && fresh "$snapshot" 15 && tail -n +2 "$snapshot" && exit 0
+fi
+
 if [ ${#server[@]} -gt 0 ] && host_down "${server[1]}"; then
   echo "Error: host \"${server[1]}\" is offline in Tailscale" >&2
   exit 1
@@ -76,7 +110,17 @@ case "${1:-} ${2:-}" in
       [ -n "$entry" ] || { echo "no entries.toml entry opens $name" >&2; exit 1; }
       exec "$here/../rex-session-ctl" layout --entry "$entry"
     fi
-    case "$(resolve "$name")" in session:*) exit 0 ;; esac
+    id=$(resolve "$name")
+    case "$id" in
+      session:*)
+        # sesh only gets to its own switch after window focus and send, so a session that already runs is shown now.
+        if [ ${#server[@]} -eq 0 ]; then
+          client=${SESH_REX_CLIENT:-$("$here/../rex-app-client")}
+          rex --autostart=false ${client:+-C "$client"} do session.select session_id="$id" >/dev/null 2>&1
+        fi
+        exit 0
+        ;;
+    esac
     if twin=$(remote_twin "$name"); then
       mkdir -p "$twin_dir" && jq -cn --arg l "$name" --arg s "twin:$twin" '{label: $l, session_id: $s}' >"$twin_dir/${name//\//%}"
       exit 0
@@ -94,8 +138,11 @@ case "${1:-} ${2:-}" in
 esac
 
 if [ "${1:-} ${2:-}" = "do -e" ] && [[ "${3:-}" == *session.attach_all* ]]; then
-  rex "${lead[@]}" "$@" | jq -c ".sessions[]?.label |= if ($bare) == . then \"$plain_glyph \" + . else . end"
-  exit "${PIPESTATUS[0]}"
+  out=$(rex "${lead[@]}" "$@") || exit
+  out=$(jq -c ".sessions[]?.label |= if ($bare) == . then \"$plain_glyph \" + . else . end" <<<"$out") || exit
+  [ -n "$snapshot" ] && remember "$snapshot" "$out"
+  printf '%s\n' "$out"
+  exit 0
 fi
 
 # sesh wraps to the first tab after every startup, which would cycle tabs in a running session; a session sesh opens has one.
