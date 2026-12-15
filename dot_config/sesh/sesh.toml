@@ -2,6 +2,8 @@
 multiplexer = "rex"
 terminal = "rex"
 cache = true
+# Rex sessions come from the cache too; with no refresh hooks it catches up on the next stale-hit refresh (5s TTL).
+cache_multiplexer = true
 separator_aware = true
 dir_length = 2
 sort_order = ["running", "config", "zoxide"]

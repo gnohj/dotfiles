@@ -91,6 +91,16 @@ local function entry_action(e, dir, action)
   }
 end
 
+-- The picker skips the login shell (shell = "none"), so it gets the shim plus a login PATH read once per config load.
+local login_path
+local function sesh_path()
+  if login_path == nil then
+    local r = rex.exec({ "/bin/zsh", "-lc", 'printf %s "$PATH"' })
+    login_path = (r ~= nil and r.ok and r.stdout ~= "") and r.stdout or "/usr/bin:/bin"
+  end
+  return c.HOME .. "/.local/bin/mux/rex/sesh-shim:" .. login_path
+end
+
 -- Returns each entry's alias as a key sequence ("a>b") beside its action, for the caller to bind.
 function M.setup()
   -- Session at the focused pane's cwd, labelled by its basename.
@@ -125,7 +135,9 @@ function M.setup()
     category = "Sessions",
     run = function(ctx)
       sessions.leave_session(ctx)
-      c.popup(ctx, 0.39, 0.25, { "/bin/sh", "-c", 'PATH="$HOME/.local/bin/mux/rex/sesh-shim:$PATH" SESH_NO_UPDATE_NOTIFIER=1 "$HOME/.local/share/mise/installs/github-joshmedeski-sesh/latest/sesh" picker; exec "${REX_BIN_DIR:+$REX_BIN_DIR/}rex" do -s "${REX_SESSION:-$REX_BLOCK}" -b "$REX_BLOCK" close_pane' }, { label = "sesh" })
+      local command = { "/usr/bin/env", "PATH=" .. sesh_path(), "SESH_NO_UPDATE_NOTIFIER=1", "SESH_REX_CLIENT=" .. (ctx.client_id or ""), "/bin/sh", "-c",
+                        '"$HOME/.local/share/mise/installs/github-joshmedeski-sesh/latest/sesh" picker; exec "${REX_BIN_DIR:+$REX_BIN_DIR/}rex" do -s "${REX_SESSION:-$REX_BLOCK}" -b "$REX_BLOCK" close_pane' }
+      c.popup(ctx, 0.39, 0.25, command, { label = "sesh", shell = "none" })
     end,
   }
 

@@ -213,7 +213,7 @@ function M.popup(ctx, side, top, command, opts)
   local window = M.tab_of_block(view, ctx.block_id)
   if window == nil then
     -- An empty session has no tab to float over, so the command gets a tab of its own.
-    M.new_tab(ctx, rex.layout.block{ flavor = M.SHELL, label = opts.label or M.POPUP_LABEL, options = { command = command, cwd = opts.cwd } })
+    M.new_tab(ctx, rex.layout.block{ flavor = M.SHELL, label = opts.label or M.POPUP_LABEL, options = { command = command, cwd = opts.cwd, shell = opts.shell } })
     return
   end
   if close_popups(view, window) then
@@ -226,7 +226,7 @@ function M.popup(ctx, side, top, command, opts)
     window_id = window and window.window_id,
     bounds = bounds,
     focus = true,
-    layout = rex.layout.block{ flavor = M.SHELL, label = opts.label or M.POPUP_LABEL, options = { command = command, cwd = opts.cwd, size = size } },
+    layout = rex.layout.block{ flavor = M.SHELL, label = opts.label or M.POPUP_LABEL, options = { command = command, cwd = opts.cwd, size = size, shell = opts.shell } },
   }))
   refresh_window_px()
 end
