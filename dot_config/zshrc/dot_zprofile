@@ -8,4 +8,6 @@ if [[ -d /opt/homebrew ]]; then
   export PATH="/opt/homebrew/bin:/opt/homebrew/sbin${PATH+:$PATH}"
   [ -z "${MANPATH-}" ] || { export MANPATH="${MANPATH%"${MANPATH##*[!:]}"}"; export MANPATH=":${MANPATH#"${MANPATH%%[!:]*}"}"; }
   export INFOPATH="/opt/homebrew/share/info:${INFOPATH:-}"
+  # Homebrew just jumped ahead of .zshenv's shims, where its node would beat a repo's pin.
+  path=("$HOME/.local/bin" "$HOME/.local/share/mise/shims" $path)
 fi
