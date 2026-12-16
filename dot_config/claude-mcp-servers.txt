@@ -31,5 +31,4 @@ mac   work     http  slack          https://mcp.slack.com/mcp --client-id 160118
 all   all      stdio playwright     npx @playwright/mcp@0.0.87 --headless
 mac   all      stdio chrome-devtools chrome-devtools-mcp-launch
 linux all      stdio chrome-devtools npx -y chrome-devtools-mcp@1.8.0 --browserUrl http://127.0.0.1:9222 --acceptInsecureCerts
-mac   personal stdio apple-notes    npx apple-notes-mcp
-mac   personal stdio google-drive   npx mcp-google-drive
+mac   personal stdio apple-notes    npx apple-notes-mcp@2.16.15
