@@ -1690,6 +1690,8 @@ if command -v mise &>/dev/null; then
   add-zsh-hook chpwd _local_bin_first
   _local_bin_first
 fi
+# A program reading PATH through a pipe must get shims first, or a global node beats a repo's pin.
+[[ -t 1 ]] || path=("$HOME/.local/bin" "$HOME/.local/share/mise/shims" $path)
 
 # -----------------------------  Sketchybar Mise Notification
 # Setup sketchybar mise notification (must be AFTER mise activate to override mise's function)
