@@ -15,6 +15,11 @@ in
 
   # Security settings
   security.pam.services.sudo_local.touchIdAuth = true;  # Enable Touch ID for sudo
+  services.openssh.extraConfig = ''
+    PasswordAuthentication no
+    KbdInteractiveAuthentication no
+  '';
+  networking.applicationFirewall.enable = true;
 
   system.defaults = {
     # Dock settings
