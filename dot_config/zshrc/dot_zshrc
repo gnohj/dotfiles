@@ -768,6 +768,7 @@ _compinit_deferred() {
     zcompile "$ZSH_COMPDUMP.$$.zwc" "$ZSH_COMPDUMP" && command mv -f -- "$ZSH_COMPDUMP.$$.zwc" "$ZSH_COMPDUMP.zwc"
   fi
   zinit cdreplay -q
+  (( $+functions[__mise_pending_completions] )) && __mise_pending_completions
   # Resolve AWS completions beside the active CLI, not a stale /usr/local install.
   local aws_completer=${commands[aws]:h}/aws_completer
   if [[ -n ${commands[aws]} && -x $aws_completer ]]; then
@@ -1660,7 +1661,14 @@ _evalcache_fix_mise() {
 
 # Activate mise if available (cached for speed)
 if command -v mise &>/dev/null; then
-  _evalcache mise mise activate zsh
+  # With packslip.compinit off, mise registers pnpm completions once compdef exists; hide the queue stub so that waits for _compinit_deferred.
+  () {
+    local stub=$functions[compdef]
+    unfunction compdef 2>/dev/null
+    _evalcache mise mise activate zsh
+    [[ -n $stub ]] && functions[compdef]=$stub
+  }
+  precmd_functions=(${precmd_functions:#__mise_pending_completions})
 
   # `mise activate` registers hook-env on BOTH precmd (every prompt) and chpwd
   # (every cd). The precmd hook re-runs hook-env after every command — ~8-10ms
