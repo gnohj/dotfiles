@@ -252,6 +252,8 @@ update() {
   else
     print -P "%F{8}(skip chezmoi - not installed)%f"
   fi
+  # After both chezmoi steps: either can refill the token file.
+  [ -x "$HOME/.local/bin/turbo-sign-in" ] && { "$HOME/.local/bin/turbo-sign-in" || failed+=("turbo sign-in"); }
   local kb_head=$(git -C "$HOME/Developer/kittybrowser" rev-parse HEAD 2>/dev/null)
   if command -v git >/dev/null 2>&1; then
     for slug in $_update_repo_slugs; do

@@ -1,0 +1,23 @@
+#!/usr/bin/env zsh
+# Turbo's sign-in file, for shells that never read .zshrc; not a chezmoi template, or `chezmoi diff` prints the token.
+umask 077
+
+# .zshrc's order, so .local wins; unset first, since the terminal running `up` exports the old token.
+token=$(
+  unset TURBO_TOKEN
+  for f in "$HOME/.zsh_gnohj_env.secrets" "$HOME/.zsh_gnohj_env.local"; do
+    [[ -f $f ]] && . "$f" >/dev/null 2>&1
+  done
+  print -rn -- "${TURBO_TOKEN-}"
+)
+[[ -n $token ]] || exit 0
+
+# Where turbo looks: macOS ignores XDG_CONFIG_HOME.
+if [[ $OSTYPE == darwin* ]]; then
+  dir="$HOME/Library/Application Support/turborepo"
+else
+  dir="${XDG_CONFIG_HOME:-$HOME/.config}/turborepo"
+fi
+mkdir -p "$dir" && tmp=$(mktemp "$dir/.config.json.XXXXXX") || exit 1
+# Through the environment, not argv, which `ps` shows. The rename replaces the old file without reading it.
+TOKEN=$token jq -n '{token: env.TOKEN}' >"$tmp" && mv -f "$tmp" "$dir/config.json" || { rm -f "$tmp"; exit 1; }

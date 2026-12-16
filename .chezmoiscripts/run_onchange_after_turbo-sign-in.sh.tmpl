@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# {{ include "dot_local/bin/executable_turbo-sign-in" | sha256sum }} - here because the `up` that delivers this still runs the old update()
+"$HOME/.local/bin/turbo-sign-in" || echo "turbo sign-in failed - run turbo-sign-in" >&2

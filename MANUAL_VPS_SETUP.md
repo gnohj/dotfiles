@@ -103,7 +103,7 @@ touch ~/.zsh_gnohj_env.local && chmod 600 ~/.zsh_gnohj_env.local
 
 **`TYPESAFE_API_KEY` is Jev's key, and on this box it only feeds `jev-route`'s harness, tool and skill routing.** Nothing here classifies reviews any more: the Needs review panel runs on the Mac with Jev's own stored key.
 
-**`TURBO_TOKEN` is easy to miss and expensive to omit.** Without it turbo has no remote cache, so every task is a cold miss - the web repo's `pre-push` hook (typecheck + lint + test via turbo) then takes minutes instead of seconds. It is a single unnamespaced secret shared by both repos, unlike `FASTLY_API_TOKEN` / `INFERNO_FASTLY_API_TOKEN`, so one line covers web and inferno. Only the token belongs here: `web/turbo.json` already sets `remoteCache.teamSlug` and `inferno/.envrc` already sets `TURBO_TEAM`.
+**`TURBO_TOKEN` is easy to miss and expensive to omit.** Without it turbo has no remote cache, so every task is a cold miss - the web repo's `pre-push` hook (typecheck + lint + test via turbo) then takes minutes instead of seconds. It is a single unnamespaced secret shared by both repos, unlike `FASTLY_API_TOKEN` / `INFERNO_FASTLY_API_TOKEN`, so one line covers web and inferno. Only the token belongs here: `web/turbo.json` already sets `remoteCache.teamSlug` and `inferno/.envrc` already sets `TURBO_TEAM`. Shells that never read `.zshrc`, such as an agent's, get the token from turbo's own sign-in file, which `up` rewrites through `turbo-sign-in`; after changing the token, run `up`.
 
 Reload with `source ~/.zshrc`.
 
