@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# rex as sesh sees it, here or on a `-S HOST`: session labels carry entries.lua's glyph ("🌿 dotfiles") but sesh matches bare names, so names resolve with the glyph ignored, a label with no glyph is listed and looked up with a default one, new sessions go through session_open (a NAME@HOST one through rex-session-ctl, an entry already running on another host is reused), and capture -s names resolve too.
+# rex as sesh sees it, here or on a `-S HOST`: session labels carry entries.lua's glyph ("🌿 dotfiles") but sesh matches bare names, so names resolve with the glyph ignored, a label with no glyph is listed and looked up with a default one, new sessions go through session_open (a NAME@HOST one through rex-session-ctl, an entry already running on another host this app is joined to is reused), and capture -s names resolve too.
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$here" | paste -sd: -)
 export PATH
@@ -57,7 +57,7 @@ host_down() {
   [ "$state" = down ]
 }
 
-# A rex_host entry that owns the label on a host keeps that session its own, so x/z and hm/h stay apart.
+# A rex_host entry that owns the label on a host keeps that session its own, so x/z and hm/h stay apart; a host this app has not joined would select it on another Mac's screen.
 remote_twin() {
   local entries host id
   entries=$(python3 -B "$here/../entries.py")
@@ -65,6 +65,7 @@ remote_twin() {
   while IFS= read -r host; do
     jq -e --arg n "$1" --arg h "$host" 'any(.[]; .rex_host == $h and (.rex_label // .name) == $n)' <<<"$entries" >/dev/null && continue
     host_down "$host" && continue
+    [ -n "$(rex --autostart=false do "$here/../rex-app-client.lua" host="$host" block="${REX_BLOCK:-}" strict=1 2>/dev/null)" ] || continue
     id=$(server=(-S "$host") && resolve "$1")
     case "$id" in session:*) printf '%s~%s' "$(jq -rn --arg h "$host" '$h | gsub("[^A-Za-z0-9]"; "-")')" "${id#session:}" && return 0 ;; esac
   done < <(timeout 2 rex --autostart=false hosts --json 2>/dev/null | jq -r '.hosts[]?.host.label')

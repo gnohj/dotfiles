@@ -1,4 +1,4 @@
--- Prints the client id, on host= (a `rex hosts` label, else this server), of the desktop app driving block=, matched by label since each Mac joins every server as its own client; else the only app here, else the newest there.
+-- Prints the client id, on host= (a `rex hosts` label, else this server), of the desktop app driving block=, matched by label since each Mac joins every server as its own client; else the only app here, else the newest there unless strict=1.
 local TERM = "com.superlogical.terminal"
 
 local function apps(api)
@@ -55,7 +55,7 @@ for _, c in ipairs(there) do
     break
   end
 end
-if pick == nil then
+if pick == nil and not rex.args.strict then
   for _, c in ipairs(there) do
     if pick == nil or (c.connected_at or "") > (pick.connected_at or "") then pick = c end
   end
