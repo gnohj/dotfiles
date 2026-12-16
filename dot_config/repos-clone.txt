@@ -24,9 +24,7 @@ git@github.com:gnohj/colorscheme.git ~/Developer/colorscheme
 # Private work overlay for the public dotfiles: a second chezmoi source, applied by `czw` / dotfiles-work-init.
 git@github.com:gnohj/dotfiles-work.git ~/Developer/dotfiles-work
 git@github.com:gnohj/wallpapers.git ~/Developer/wallpapers
-# vision is an Agent Skills package (kunchenguid), cloned so `update` fast-forwards it: `npx skills add -g` would instead symlink the autopushed agents monorepo at a machine-local npx cache the other box lacks.
-https://github.com/kunchenguid/vision.git ~/Developer/vision
-# i-have-adhd is an Agent Skills package (ayghri, MIT), cloned like vision so `update` fast-forwards it.
+# i-have-adhd is an Agent Skills package (ayghri, MIT), cloned so `update` fast-forwards it: `npx skills add -g` would instead symlink the autopushed agents monorepo at a machine-local npx cache the other box lacks.
 https://github.com/ayghri/i-have-adhd.git ~/Developer/i-have-adhd
 # ponytail is an Agent Skills package (DietrichGebert, MIT); reached through typed-only commands, since its frontmatter would otherwise self-invoke on every coding task.
 https://github.com/DietrichGebert/ponytail.git ~/Developer/ponytail

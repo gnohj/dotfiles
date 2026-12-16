@@ -112,8 +112,8 @@ if [[ "$OSTYPE" != darwin* ]]; then
   fi
 fi
 
-# owner/name slugs, not bare paths: vision, i-have-adhd, ponytail, kittybrowser and rex-types are upstream clones, not gnohj repos.
-typeset -ga _update_repo_slugs=(gnohj/agents gnohj/baby-menu-sidebar gnohj/vps-linux-provision kunchenguid/vision ayghri/i-have-adhd DietrichGebert/ponytail graiz/kittybrowser jocades/rex-types)
+# owner/name slugs, not bare paths: i-have-adhd, ponytail, kittybrowser and rex-types are upstream clones, not gnohj repos.
+typeset -ga _update_repo_slugs=(gnohj/agents gnohj/baby-menu-sidebar gnohj/vps-linux-provision ayghri/i-have-adhd DietrichGebert/ponytail graiz/kittybrowser jocades/rex-types)
 if [[ "$OSTYPE" == darwin* ]]; then _update_repo_slugs+=(gnohj/wallpapers); fi
 
 _update_summary_repos() {
@@ -225,7 +225,7 @@ _rex_restart_at_prompt() {
   "$HOME/.local/bin/rex-restart-idle"
 }
 
-# `update` - pull the config repos onto this machine (chezmoi, agents, vision, i-have-adhd, ponytail), then Tailscale/brew/mise/mas upgrade, and fire the same on the VPS from the Mac. Idempotent + fail-safe: missing tools/checkouts and pull failures are reported and skipped, never aborting the rest.
+# `update` - pull the config repos onto this machine (chezmoi, agents, i-have-adhd, ponytail), then Tailscale/brew/mise/mas upgrade, and fire the same on the VPS from the Mac. Idempotent + fail-safe: missing tools/checkouts and pull failures are reported and skipped, never aborting the rest.
 update() {
   local repo name slug summary=0
   # The one record of the outcome: the exit code, the closing lines and update-vps's notification all derive from it.
