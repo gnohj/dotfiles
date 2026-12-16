@@ -68,6 +68,12 @@ export GH_BROWSER="desktop-open"
 # Read-only status/diff refreshes skip index.lock, so prompts, gitsigns, lazygit and agents stop colliding in the web monorepo.
 export GIT_OPTIONAL_LOCKS=0
 
+{{- if eq .chezmoi.username "jameshong" }}
+
+# Work Mac only: makes the compact-adviser plugin inert, so no conversation text goes to api.typesafe.ai.
+export COMPACT_ADVISER_DISABLE=1
+{{- end }}
+
 {{- if eq .chezmoi.os "darwin" }}
 
 # kb (KittyBrowser) runs Helium because branded Chrome 137+ ignores --load-extension; kb-extensions fetches and patches Vimium C.
