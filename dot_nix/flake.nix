@@ -11,6 +11,9 @@
     # past 4.24.1 lands in nixpkgs-unstable.
     nixpkgs-ghdash.url = "github:NixOS/nixpkgs/c92a446a730c";
 
+    # kanata 1.12.0 speaks only VirtualHIDDevice 6.2.0 (1.13+ needs 8.x), so move this pin together with the driver.
+    nixpkgs-kanata.url = "github:NixOS/nixpkgs/898d20eb25585b8c1943adfe41b3da52a14f4575";
+
     darwin = {
       url = "github:LnL7/nix-darwin";
       inputs.nixpkgs.follows = "nixpkgs";

@@ -45,13 +45,11 @@ fi
 
 # kanata and this driver move as a pair: every kanata below 1.13 speaks only VirtualHIDDevice 6.2.0; 1.13+ needs 8.x.
 KANATA_MAX_MINOR=12
-kanata_version=$(/opt/homebrew/bin/kanata --version 2>/dev/null | awk '{print $2}')
+kanata_bin=$(grep -o '/nix/store/[^ <]*/bin/kanata' /Library/LaunchDaemons/org.nixos.kanata.plist 2>/dev/null | head -n1)
+kanata_version=$("$kanata_bin" --version 2>/dev/null | awk '{print $2}')
 kanata_minor=$(printf '%s' "$kanata_version" | cut -d. -f2)
 if [ -z "$kanata_version" ]; then
-  echo "!! kanata not found at /opt/homebrew/bin/kanata"
+  echo "!! the kanata daemon runs no Nix kanata yet: run darwin-rebuild"
 elif [ "${kanata_version%%.*}" != "1" ] || [ "$kanata_minor" -gt "$KANATA_MAX_MINOR" ]; then
-  echo "!! kanata $kanata_version needs a newer driver than $VERSION; the keyboard will stop remapping. Move VERSION to 8.x and KANATA_MAX_MINOR together, or roll kanata back and: brew pin kanata"
-fi
-if ! brew list --pinned 2>/dev/null | grep -qx kanata; then
-  echo "!! kanata is not brew-pinned, so the next brew upgrade breaks the driver pairing: brew pin kanata"
+  echo "!! kanata $kanata_version needs a newer driver than $VERSION; the keyboard will stop remapping. Move VERSION to 8.x and KANATA_MAX_MINOR together, or move the nixpkgs-kanata pin back"
 fi

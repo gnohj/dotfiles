@@ -60,6 +60,8 @@
       # Pin gh-dash to 4.23.2 - 4.24.x panics on terminals slow to answer OSC 11 (dlvhdr/gh-dash#876).
       # Sourced from a pinned nixpkgs input; see flake.nix nixpkgs-ghdash.
       gh-dash = inputs.nixpkgs-ghdash.legacyPackages."aarch64-darwin".gh-dash;
+
+      kanata = inputs.nixpkgs-kanata.legacyPackages."aarch64-darwin".kanata;
     })
   ];
 

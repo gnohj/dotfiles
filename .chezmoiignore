@@ -111,7 +111,6 @@ Library/
 .local/bin/screenshot-cleanup.sh
 .local/bin/screenshot-mirror.sh
 .local/bin/tinycast-clipboard
-.config/kanata/
 .config/ghosttyfetch/
 # Linux keeps Omarchy's /etc/fastfetch layout and takes only the logo image.
 .config/fastfetch/config.jsonc
