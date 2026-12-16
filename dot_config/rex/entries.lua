@@ -17,7 +17,10 @@ local function open_session(name, dir, startup, background)
   c.fail(err)
   for _, s in ipairs(list.sessions or {}) do
     if s.label == label or s.label:match("^[\128-\255]+ (.+)$") == name then
-      if s.label ~= label then rex.call("session.set_label", { session_id = s.session_id, label = label }) end
+      if s.label ~= label then
+        rex.call("session.attach", { session_id = s.session_id })
+        c.fail(select(2, rex.call("session.set_label", { session_id = s.session_id, label = label })))
+      end
       if not background then rex.client.queue("session.select", { session_id = s.session_id }) end
       return
     end
