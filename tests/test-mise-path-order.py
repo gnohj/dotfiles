@@ -62,8 +62,7 @@ class InteractivePathOrderTests(unittest.TestCase):
     def setUp(self):
         self.home = scratch_home(self, ".zshenv", ".zprofile", ".zshrc")
         # Stand-in plugin manager: the real one would clone plugins from GitHub into the scratch home.
-        for zinit in (".local/share/zinit/zinit.git/zinit.zsh", "brew/opt/zinit/zinit.zsh"):
-            executable(self.home / zinit, "zinit() { : }\n")
+        executable(self.home / "brew/opt/zinit/zinit.zsh", "zinit() { : }\n")
         with (self.home / ".config/zshrc/.zprofile").open("a") as profile:
             profile.write('HOMEBREW_PREFIX="$HOME/brew"\n')
         (self.home / ".local/bin").mkdir(parents=True)
