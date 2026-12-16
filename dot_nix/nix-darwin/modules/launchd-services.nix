@@ -486,7 +486,7 @@ in
               waiting=1
               /bin/sleep 5
             done
-            exec /opt/homebrew/bin/kanata -c ${homeDir}/.config/kanata/macos.kbd
+            exec ${pkgs.kanata}/bin/kanata -c ${../kanata/macos.kbd}
           ''
         ];
         KeepAlive = {

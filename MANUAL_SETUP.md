@@ -120,7 +120,7 @@ Terminal emulators need this for shell integration and file system operations:
 
 These apps need to monitor keyboard/mouse input:
 
-- ✅ kanata (`/opt/homebrew/bin/kanata`) - keyboard remapper
+- ✅ kanata (the Nix store binary the daemon runs, see below) - keyboard remapper
 
 > **Note**: kanata routes its output through the Karabiner-DriverKit-VirtualHIDDevice daemon (v6.2.0), installed automatically by `run_onchange_after_karabiner-driverkit.sh.tmpl` and run via launchd. Karabiner-Elements itself is **not** installed - it ships an incompatible driver that fights kanata for the keyboard.
 
@@ -128,19 +128,17 @@ These apps need to monitor keyboard/mouse input:
 
 1. Open System Settings → Privacy & Security → Input Monitoring
 2. Click the "+" button
-3. Press **Cmd+Shift+G** and type `/opt/homebrew/bin/kanata`
+3. Press **Cmd+Shift+G** and type the path printed by `grep -o '/nix/store/[^ <]*/bin/kanata' /Library/LaunchDaemons/org.nixos.kanata.plist`
 4. Select the binary and click "Open"
 5. Toggle the switch to enable
 
-> **Warning**: When kanata is upgraded via `brew upgrade`, the binary changes and macOS **invalidates** Input Monitoring and Accessibility permissions. You must remove and re-add `/opt/homebrew/bin/kanata` in both Input Monitoring and Accessibility after every upgrade. Kanata is pinned (`brew pin kanata`) to prevent accidental upgrades. To intentionally upgrade:
+> **Warning**: The kanata path changes when the `nixpkgs-kanata` pin in `dot_nix/flake.nix` moves, and macOS then needs Input Monitoring and Accessibility granted again. After the rebuild, remove the old kanata entry from both lists, add the new path, then run:
 >
 > ```bash
-> brew unpin kanata
-> brew upgrade kanata
-> brew pin kanata
-> # Then re-add kanata to Input Monitoring + Accessibility
 > sudo launchctl kickstart -k system/org.nixos.kanata
 > ```
+>
+> Edits to `dot_nix/nix-darwin/kanata/macos.kbd` take effect at the next `darwin-rebuild`.
 
 ---
 
@@ -561,7 +559,7 @@ After running through this guide, verify:
 
 - [ ] All Accessibility permissions granted (14 apps)
 - [ ] Full Disk Access granted to terminal apps (2 apps)
-- [ ] Input Monitoring granted to kanata
+- [ ] Input Monitoring granted to the Nix kanata (again after the `nixpkgs-kanata` pin moves)
 - [ ] Screen Recording permissions granted (2 apps)
 - [ ] Automation permissions configured (8 apps with various targets)
 - [ ] App Management permissions granted (2 apps)

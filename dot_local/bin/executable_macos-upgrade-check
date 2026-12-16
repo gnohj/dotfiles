@@ -66,17 +66,7 @@ check_brew() {
     bad brew "brew does not run" "step 4: re-run darwin-rebuild switch; then /opt/homebrew/bin/brew doctor"
     return
   fi
-  local pinned missing p
-  pinned="$(/opt/homebrew/bin/brew list --pinned 2>/dev/null)"
-  missing=""
-  for p in kanata; do
-    printf '%s\n' "$pinned" | grep -qx "$p" || missing="$missing $p"
-  done
-  if [ -z "$missing" ]; then
-    ok brew-pins "kanata"
-  else
-    bad brew-pins "not pinned:$missing" "brew pin$missing  (never run a blanket brew upgrade)"
-  fi
+  ok brew "runs"
 }
 
 check_keyboard() {
@@ -92,10 +82,12 @@ check_keyboard() {
   else
     bad vhid-daemon "org.nixos.karabiner-vhid-daemon not running" "step 5, then sudo launchctl kickstart -k system/org.nixos.karabiner-vhid-daemon"
   fi
+  local kanata_bin
+  kanata_bin="$(grep -o '/nix/store/[^ <]*/bin/kanata' /Library/LaunchDaemons/org.nixos.kanata.plist 2>/dev/null | head -n1)"
   if [ "$(daemon_state org.nixos.kanata)" = "running" ]; then
-    ok kanata "running ($(/opt/homebrew/bin/kanata --version 2>/dev/null))"
+    ok kanata "running ($("$kanata_bin" --version 2>/dev/null))"
   else
-    bad kanata "org.nixos.kanata not running" "step 6: grant Input Monitoring + Accessibility to /opt/homebrew/bin/kanata, then sudo launchctl kickstart -k system/org.nixos.kanata"
+    bad kanata "org.nixos.kanata not running" "step 6: grant Input Monitoring + Accessibility to ${kanata_bin:-the Nix kanata (run darwin-rebuild first)}, then sudo launchctl kickstart -k system/org.nixos.kanata"
   fi
   if [ -r /var/log/kanata.err.log ] && tail -n 20 /var/log/kanata.err.log | grep -q 'connect_failed'; then
     bad kanata-driver "kanata log shows connect_failed" "driver/kanata version pair broke: kanata below 1.13 needs driver 6.2.0 (step 5)"

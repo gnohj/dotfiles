@@ -44,7 +44,6 @@
       "media-control" # now-playing bridge for the Spotify PWA (no AppleScript dictionary)
       # sketchybar: built from the latest upstream release plus local patches by ~/.local/bin/sketchybar-update
       "blacktop/tap/lporg" # save/restore the Launchpad grid; a cask churn wipes it otherwise
-      "kanata"
       "koekeishiya/formulae/skhd"
       "acsandmann/tap/rift" # tiling window manager
 
