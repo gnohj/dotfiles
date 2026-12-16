@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# rex as sesh sees it, here or on a `-S HOST`: session labels carry entries.lua's glyph ("🌿 dotfiles") but sesh matches bare names, so names resolve with the glyph ignored, a label with no glyph is listed and looked up with a default one, new sessions go through session_open (a NAME@HOST one through rex-session-ctl, an entry already running on another host this app is joined to is reused), and capture -s names resolve too.
+# rex as sesh sees it, here or on a `-S HOST`: new sessions go through session_open (a NAME@HOST one through rex-session-ctl, an entry already running on another host this app is joined to is reused), and session names resolve to ids for send, kill, rename and capture -s.
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$here" | paste -sd: -)
 export PATH
 
-bare='sub("^[^[:alnum:]]*"; "")'
-plain_glyph="✨"
 fresh_dir="${XDG_STATE_HOME:-$HOME/.local/state}/sesh-shim"
 twin_dir="$fresh_dir/twin"
 hosts_dir="$fresh_dir/hosts"
@@ -30,7 +28,7 @@ resolve() {
     *)
       local id
       id=$(rex ${server[@]+"${server[@]}"} --autostart=false session ls --json --short=false 2>/dev/null |
-        jq -r --arg n "$1" "first(.sessions[]? | select((.label | $bare) == (\$n | $bare)) | .session_id) // empty")
+        jq -r --arg n "$1" 'first(.sessions[]? | select(.label == $n) | .session_id) // empty')
       printf '%s' "${id:-$1}"
       ;;
   esac
@@ -97,7 +95,7 @@ case "${1:-} ${2:-}" in
   "session ls")
     twins='[]'
     [ ${#server[@]} -eq 0 ] && twins=$(find "$twin_dir" -type f -mmin -1 -exec cat {} + 2>/dev/null | jq -sc .)
-    rex "${lead[@]}" "$@" | jq -c --argjson twins "${twins:-[]}" ".sessions |= [.[] | ., (.label |= $bare), (select((.label | $bare) == .label) | .label |= \"$plain_glyph \" + .)] + \$twins"
+    rex "${lead[@]}" "$@" | jq -c --argjson twins "${twins:-[]}" '.sessions += $twins'
     exit "${PIPESTATUS[0]}"
     ;;
   "session new")
@@ -140,7 +138,6 @@ esac
 
 if [ "${1:-} ${2:-}" = "do -e" ] && [[ "${3:-}" == *session.attach_all* ]]; then
   out=$(rex "${lead[@]}" "$@") || exit
-  out=$(jq -c ".sessions[]?.label |= if ($bare) == . then \"$plain_glyph \" + . else . end" <<<"$out") || exit
   [ -n "$snapshot" ] && remember "$snapshot" "$out"
   printf '%s\n' "$out"
   exit 0

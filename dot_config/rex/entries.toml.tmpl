@@ -1,6 +1,7 @@
-{{- /* Aliases are unique case-insensitively across both OS branches (prefix aliases wait 150ms in the picker); rex_host/rex_label pin an entry to another Rex host. */ -}}
+{{- /* Aliases are unique case-insensitively across both OS branches (the picker's 150ms alias wait is what lets a prefix alias through); icon is the sesh picker glyph, since Rex labels are the bare name; rex_host/rex_label pin an entry to another Rex host. */ -}}
 [[session]]
 name = "gnohj"
+icon = "💻"
 path = "~/"
 alias = "ho"
 alias_auto_connect = true
@@ -8,6 +9,7 @@ startup_command = "c"
 {{ if eq .chezmoi.os "darwin" }}
 [[session]]
 name = "bin"
+icon = "📁"
 path = "~/_bin"
 alias = "bn"
 alias_auto_connect = true
@@ -15,6 +17,7 @@ startup_command = "ls"
 {{ end }}
 [[session]]
 name = "config"
+icon = "📁"
 path = "~/.config"
 alias = "cf"
 alias_auto_connect = true
@@ -22,12 +25,14 @@ startup_command = "n"
 
 [[session]]
 name = "logs"
+icon = "📁"
 path = "~/.logs"
 alias = "lg"
 alias_auto_connect = true
 
 [[session]]
 name = "dotfiles"
+icon = "🌿"
 path = "~/.local/share/chezmoi"
 alias = "d"
 alias_auto_connect = true
@@ -35,6 +40,7 @@ startup_command = "git status"
 
 [[session]]
 name = "dotfiles-work"
+icon = "🌿"
 path = "~/Developer/dotfiles-work"
 alias = "dw"
 alias_auto_connect = true
@@ -42,6 +48,7 @@ startup_command = "git status"
 
 [[session]]
 name = "developer"
+icon = "📁"
 path = "~/Developer"
 alias = "dv"
 alias_auto_connect = true
@@ -49,6 +56,7 @@ startup_command = "ls"
 {{ if eq .chezmoi.os "darwin" }}
 [[session]]
 name = "downloads"
+icon = "📁"
 path = "~/Downloads"
 alias = "dl"
 alias_auto_connect = true
@@ -56,6 +64,7 @@ startup_command = "ls"
 
 [[session]]
 name = "desktop"
+icon = "📁"
 path = "~/Desktop"
 alias = "dk"
 alias_auto_connect = true
@@ -63,6 +72,7 @@ startup_command = "ls"
 
 [[session]]
 name = "inferno/bare"
+icon = "🌿"
 path = "~/Developer/inferno/"
 alias = "ib"
 alias_auto_connect = true
@@ -70,12 +80,14 @@ startup_command = "wt-new inferno"
 {{ end }}
 [[session]]
 name = "inferno/develop"
+icon = "🌳"
 path = "~/Developer/inferno/develop"
 alias = "id"
 alias_auto_connect = true
 {{ if eq .chezmoi.os "darwin" }}
 [[session]]
 name = "inferno/infinitary"
+icon = "🌳"
 path = "~/Developer/inferno/infinitary"
 alias = "ii"
 alias_auto_connect = true
@@ -84,6 +96,7 @@ alias_auto_connect = true
 {{ if eq .chezmoi.os "darwin" }}
 [[session]]
 name = "second_brain"
+icon = "🌿"
 path = "~/Developer/second-brain"
 alias = "sb"
 alias_auto_connect = true
@@ -91,6 +104,7 @@ startup_command = "n"
 {{ end }}
 [[session]]
 name = "second_brain_work"
+icon = "🌿"
 path = "~/Developer/second-brain-work"
 alias = "sw"
 alias_auto_connect = true
@@ -98,18 +112,21 @@ startup_command = "n"
 {{ if eq .chezmoi.os "darwin" }}
 [[session]]
 name = "glove80"
+icon = "🌿"
 path = "~/Developer/glove80"
 alias = "g8"
 alias_auto_connect = true
 
 [[session]]
 name = "corne42"
+icon = "🌿"
 path = "~/Developer/corne42"
 alias = "c4"
 alias_auto_connect = true
 
 [[session]]
 name = "web/bare"
+icon = "🌿"
 path = "~/Developer/web/"
 alias = "wb"
 alias_auto_connect = true
@@ -117,12 +134,14 @@ startup_command = "wt-new web"
 {{ end }}
 [[session]]
 name = "web/master"
+icon = "🌳"
 path = "~/Developer/web/master"
 alias = "wm"
 alias_auto_connect = true
 {{ if eq .chezmoi.os "darwin" }}
 [[session]]
 name = "web/infinitary"
+icon = "🌳"
 path = "~/Developer/web/infinitary"
 alias = "wi"
 alias_auto_connect = true
@@ -130,6 +149,7 @@ alias_auto_connect = true
 
 [[session]]
 name = "jira"
+icon = "🔷"
 path = "~/"
 alias = "j"
 alias_auto_connect = true
@@ -137,6 +157,7 @@ startup_command = "nvim -c 'Atlas issues jira'"
 
 [[session]]
 name = "github"
+icon = "🐙"
 path = "~/"
 alias = "g"
 alias_auto_connect = true
@@ -144,12 +165,14 @@ startup_command = "nvim -c 'Atlas pulls github'"
 
 [[session]]
 name = "diffs"
+icon = "🔍"
 path = "~/"
 alias = "di"
 alias_auto_connect = true
 
 [[session]]
 name = "tasks"
+icon = "📝"
 path = "~/.local/share/tasks"
 alias = "t"
 alias_auto_connect = true
@@ -157,6 +180,7 @@ startup_command = "tuxedo"
 
 [[session]]
 name = "yazi"
+icon = "📁"
 path = "~/."
 alias = "y"
 alias_auto_connect = true
@@ -164,6 +188,7 @@ startup_command = "y"
 {{ if eq .chezmoi.os "darwin" }}
 [[session]]
 name = "browser"
+icon = "🌐"
 path = "~/"
 alias = "br"
 alias_auto_connect = true
@@ -171,6 +196,7 @@ startup_command = "kb"
 
 [[session]]
 name = "bridge"
+icon = "💻"
 path = "~/"
 alias = "b"
 alias_auto_connect = true
@@ -178,6 +204,7 @@ startup_command = "kb --name bridge 'https://dev-box.taila74a1c.ts.net:10000/?kb
 
 [[session]]
 name = "radioctl"
+icon = "📁"
 path = "~/."
 alias = "rc"
 alias_auto_connect = true
@@ -185,6 +212,7 @@ startup_command = "n .radioctl2"
 {{ end }}
 [[session]]
 name = "radioctl_cmd"
+icon = "📁"
 path = "~/.zsh_radioctl_cmds"
 alias = "rk"
 alias_auto_connect = true
@@ -192,6 +220,7 @@ startup_command = "n .zsh_radioctl_cmds"
 
 [[session]]
 name = "agents"
+icon = "🌿"
 path = "~/Developer/agents"
 alias = "ag"
 alias_auto_connect = true
@@ -199,6 +228,7 @@ startup_command = "git status"
 
 [[session]]
 name = "skills"
+icon = "🌿"
 path = "~/Developer/agents/shared/skills"
 alias = "sk"
 alias_auto_connect = true
@@ -206,18 +236,21 @@ startup_command = "nvim -c \"lua vim.schedule(function() require('lazy').load({p
 
 [[session]]
 name = "claude"
+icon = "📁"
 path = "~/.claude"
 alias = "cc"
 alias_auto_connect = true
 
 [[session]]
 name = "pi"
+icon = "📁"
 path = "~/.pi/agent"
 alias = "pi"
 alias_auto_connect = true
 
 [[session]]
 name = "hermes"
+icon = "🤖"
 path = "~/.local/share/hermes/workspace"
 alias = "hm"
 alias_auto_connect = true
@@ -226,12 +259,14 @@ autostart = "true"
 {{ if eq .chezmoi.os "darwin" }}
 [[session]]
 name = "gnohj-monorepo"
+icon = "🌿"
 path = "~/Developer/gnohj-monorepo"
 alias = "gm"
 alias_auto_connect = true
 
 [[session]]
 name = "python-practice"
+icon = "🌿"
 path = "~/Developer/python-practice"
 alias = "py"
 alias_auto_connect = true
@@ -239,6 +274,7 @@ startup_command = "git status"
 
 [[session]]
 name = "gnohj.net"
+icon = "🌿"
 path = "~/Developer/gnohj.net"
 alias = "gn"
 alias_auto_connect = true
@@ -246,6 +282,7 @@ startup_command = "git status"
 
 [[session]]
 name = "baby-menu-sidebar"
+icon = "🌿"
 path = "~/Developer/baby-menu-sidebar"
 alias = "bm"
 alias_auto_connect = true
@@ -253,12 +290,14 @@ startup_command = "git status"
 
 [[session]]
 name = "feed"
+icon = "🌿"
 path = "~/Developer/feed"
 alias = "fd"
 alias_auto_connect = true
 
 [[session]]
 name = "GhosttyFetch"
+icon = "🌿"
 path = "~/Developer/GhosttyFetch"
 alias = "gf"
 alias_auto_connect = true
@@ -266,18 +305,21 @@ alias_auto_connect = true
 {{ if eq .chezmoi.os "darwin" }}
 [[session]]
 name = "actions"
+icon = "🌿"
 path = "~/Developer/actions"
 alias = "ac"
 alias_auto_connect = true
 
 [[session]]
 name = "sre-iam-management"
+icon = "🌿"
 path = "~/Developer/sre-iam-management"
 alias = "si"
 alias_auto_connect = true
 {{ else }}
 [[session]]
 name = "vps-linux-provision"
+icon = "🌿"
 path = "~/Developer/vps-linux-provision"
 alias = "vp"
 alias_auto_connect = true
@@ -285,6 +327,7 @@ startup_command = "git status"
 {{ end }}
 [[session]]
 name = "zsh_gnohj_env"
+icon = "📁"
 path = "~/.zsh_gnohj_env"
 alias = "ze"
 alias_auto_connect = true
@@ -292,6 +335,7 @@ startup_command = "n .zsh_gnohj_env"
 {{ if eq .chezmoi.os "darwin" }}
 [[session]]
 name = "hermes-devbox"
+icon = "🤖"
 path = "~/.local/share/hermes/workspace"
 alias = "h"
 alias_auto_connect = true
@@ -300,16 +344,18 @@ rex_host = "Dev Box"
 rex_label = "hermes"
 
 [[session]]
-name = "home"
-path = "~"
-alias = "x"
-alias_auto_connect = true
-
-[[session]]
 name = "devbox-home"
+icon = "🐧"
 path = "~"
 alias = "z"
 alias_auto_connect = true
 rex_host = "Dev Box"
 rex_label = "home"
+
+[[session]]
+name = "home"
+icon = "🍎"
+path = "~"
+alias = "x"
+alias_auto_connect = true
 {{ end }}

@@ -10,33 +10,13 @@ local function dev_windows(dir, startup)
   return { { layout = rex.layout.block{ flavor = c.SHELL, options = options } } }
 end
 
--- Session glyphs: pinned names first, then 💻 home, 🌳 linked worktree, 🌿 repo, 📁 anything else.
-local NAME_GLYPHS = { jira = "🔷", github = "🐙", diffs = "🔍", browser = "🌐", hermes = "🤖", tasks = "📝", home = c.HOME:match("^/Users/") and "🍎" or "🐧" }
-
-local function session_glyph(name, dir)
-  if NAME_GLYPHS[name] ~= nil then return NAME_GLYPHS[name] end
-  if name:match("^sm%-") then return "🚢" end
-  if dir == c.HOME then return "💻" end
-  local d = dir
-  while d ~= "" do
-    local f = io.open(d .. "/.git")
-    if f ~= nil then
-      local line = f:read("*l")
-      f:close()
-      if line ~= nil and line:match("/worktrees/") then return "🌳" end
-      return "🌿"
-    end
-    d = d:match("^(.*)/[^/]*$") or ""
-  end
-  return "📁"
-end
-
+-- Labels are the bare entry name so sesh matches them as running; the glyph lives in sesh's icon, and a legacy "🌿 name" label is renamed on its next open.
 local function open_session(name, dir, startup, background)
-  local label = session_glyph(name, dir) .. " " .. name
+  local label = name
   local list, err = rex.call("session.list")
   c.fail(err)
   for _, s in ipairs(list.sessions or {}) do
-    if s.label == label or s.label == name or s.label:match("^[\128-\255]+ (.+)$") == name then
+    if s.label == label or s.label:match("^[\128-\255]+ (.+)$") == name then
       if s.label ~= label then rex.call("session.set_label", { session_id = s.session_id, label = label }) end
       if not background then rex.client.queue("session.select", { session_id = s.session_id }) end
       return
@@ -136,7 +116,7 @@ function M.setup()
     run = function(ctx)
       sessions.leave_session(ctx)
       local command = { "/usr/bin/env", "PATH=" .. sesh_path(), "SESH_NO_UPDATE_NOTIFIER=1", "SESH_REX_CLIENT=" .. (ctx.client_id or ""), "/bin/sh", "-c",
-                        '"$HOME/.local/share/mise/installs/github-joshmedeski-sesh/latest/sesh" picker; exec "${REX_BIN_DIR:+$REX_BIN_DIR/}rex" do -s "${REX_SESSION:-$REX_BLOCK}" -b "$REX_BLOCK" close_pane' }
+                        '"$HOME/.local/share/mise/installs/github-joshmedeski-sesh/latest/sesh" picker -d; exec "${REX_BIN_DIR:+$REX_BIN_DIR/}rex" do -s "${REX_SESSION:-$REX_BLOCK}" -b "$REX_BLOCK" close_pane' }
       c.popup(ctx, 0.39, 0.25, command, { label = "sesh", shell = "none" })
     end,
   }
