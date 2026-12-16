@@ -57,8 +57,8 @@ export TASKS_CAPTURE_SKIP="Groceries"
 export TASKS_EVENT_CALENDARS="gnohj,Calendar,hongsautoinc@gmail.com,jdms8911"
 export TASKS_EVENT_DAYS=14
 
-# Trees mise trusts without prompting (repos, review worktrees, chezmoi, no-mistakes runs, Infinitary); an env var because config.toml warns inside chezmoi.
-export MISE_TRUSTED_CONFIG_PATHS="$HOME/Developer:$HOME/.treehouse:$HOME/.local/share/chezmoi:$HOME/.no-mistakes:$HOME/.config/infinitary"
+# Trees mise trusts without prompting (own repos by whole folder name, web, inferno, review worktrees, chezmoi, no-mistakes runs, Infinitary); an env var because config.toml warns inside chezmoi.
+export MISE_TRUSTED_CONFIG_PATHS="$HOME/Developer/agents:$HOME/Developer/agents-2:$HOME/Developer/baby-menu-sidebar:$HOME/Developer/colorscheme:$HOME/Developer/corne42:$HOME/Developer/dotfiles-work:$HOME/Developer/fm-compass:$HOME/Developer/glove80:$HOME/Developer/gnohj-monorepo:$HOME/Developer/gnohj.net:$HOME/Developer/inferno:$HOME/Developer/python-practice:$HOME/Developer/second-brain:$HOME/Developer/second-brain-work:$HOME/Developer/vps-linux-provision:$HOME/Developer/wallpapers:$HOME/Developer/web:$HOME/.treehouse:$HOME/.local/share/chezmoi:$HOME/.no-mistakes:$HOME/.config/infinitary"
 
 # Headless xdg-open is a no-op, so urls route to the attached workstation. Here not .zshrc: non-interactive chains skip it.
 export BROWSER="desktop-open"
