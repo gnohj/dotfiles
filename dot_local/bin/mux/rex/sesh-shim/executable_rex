@@ -70,14 +70,20 @@ remote_twin() {
   return 1
 }
 
-lead=() server=()
+lead=() server=() client_arg=()
 while :; do
   case "${1:-}" in
     --autostart=false) lead+=("$1") && shift ;;
     -S) server=(-S "${2:-}") && lead+=("${server[@]}") && shift 2 ;;
+    -C) client_arg=(-C "${2:-}") && shift 2 ;;
     *) break ;;
   esac
 done
+# sesh names the app by label, which is ambiguous while an upgraded Rex app's old instance is still connected; the local id is not.
+if [ ${#client_arg[@]} -gt 0 ] && [ ${#server[@]} -eq 0 ] && [ -n "${SESH_REX_CLIENT:-}" ]; then
+  client_arg=(-C "$SESH_REX_CLIENT")
+fi
+lead+=(${client_arg[@]+"${client_arg[@]}"})
 
 snapshot=""
 if [ "${1:-} ${2:-}" = "do -e" ] && [[ "${3:-}" == *session.attach_all* ]]; then
