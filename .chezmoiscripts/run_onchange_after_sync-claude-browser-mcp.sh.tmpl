@@ -7,14 +7,29 @@ command -v claude >/dev/null 2>&1 || exit 0
 # The ~/.local/bin/claude wrapper refuses a CLAUDE_CONFIG_DIR that differs from the pinned account's store.
 claude_bin="$(mise which claude 2>/dev/null || command -v claude)"
 
+# user-setup.sh Phase 9 skips a name already configured, so a changed pin reaches an existing profile only here.
+apple_acct=""
+if apple_line="$(grep -E '^(all|mac) +(all|personal|work) +stdio +apple-notes ' "$HOME/.config/claude-mcp-servers.txt")"; then
+  eval "set -- $apple_line"
+  apple_acct="$2" apple_target="$5"
+  shift 5
+fi
+
 for config_dir in "" "$HOME/.claude-work"; do
   if [ -n "$config_dir" ]; then
     mkdir -p "$config_dir"
     export CLAUDE_CONFIG_DIR="$config_dir"
+    acct=work
   else
     unset CLAUDE_CONFIG_DIR
+    acct=personal
   fi
   "$claude_bin" mcp remove chrome-devtools -s user >/dev/null 2>&1 || true
   "$claude_bin" mcp add -s user chrome-devtools -- chrome-devtools-mcp-launch >/dev/null
+  if [ "$apple_acct" = all ] || [ "$apple_acct" = "$acct" ]; then
+    "$claude_bin" mcp remove apple-notes -s user >/dev/null 2>&1 || true
+    "$claude_bin" mcp add -s user apple-notes -- "$apple_target" "$@" >/dev/null
+  fi
+  "$claude_bin" mcp remove google-drive -s user >/dev/null 2>&1 || true
 done
 unset CLAUDE_CONFIG_DIR
