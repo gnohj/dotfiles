@@ -24,7 +24,6 @@
       "fastly/tap"
       "pulumi/tap"
       "rjyo/moshi"
-      "sst/tap"
       "koekeishiya/formulae"
       "kunchenguid/tap"
       "tonisives/tap"
