@@ -689,6 +689,7 @@ return {
   priority = 1000,
   keys = {
     { "<leader><space>", false },
+    { "<leader>ff", false },
     { "<leader>fg", false },
     {
       "<leader>sg",
