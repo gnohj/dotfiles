@@ -459,7 +459,9 @@ git config --global core.excludesfile
 1. Install Tinycast (automated via Homebrew, `tinycast@beta`)
 2. Open Tinycast Settings → Backup → Import and pick the `.tinycast` file
 3. Open Tinycast Settings → Quicklinks → Import Quicklinks and pick the quicklinks export
-4. Enable Settings → Extensions, then Install New → Search extensions → Kill Process
+4. Enable Settings → Extensions, then install each extension below from Search extensions.
+   The backup holds no extensions, and none of them carries settings, aliases or hotkeys worth restoring.
+   Apple Reminders, Coffee, Color Picker, Default Web Browser Manager, Downloads Manager, GIF Search, Gitmoji Search, Google Chrome, Kill Process (sort by memory), Mailsy, Pomodoro (menu bar on), Quit Applications, Script Commands Store, Speedtest, Svgl
 5. Enable Settings → Custom Commands and add "Toggle Do Not Disturb" running `~/.config/sketchybar/items/widgets/dnd-click.sh`; the `DND Raycast` shortcut does nothing without the Raycast extension's `on`/`off` input
 6. Enable Snippets again: a backup never grants keystroke listening
 
