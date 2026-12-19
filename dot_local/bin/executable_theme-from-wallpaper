@@ -2,7 +2,7 @@
 """Generate a colorscheme list file from a wallpaper image.
 
   theme-from-wallpaper <image>   write <name>-colors.sh into ~/Pictures/wallpapers/schemes, link it into ~/.config/colorscheme/list, print its file name
-  theme-from-wallpaper --unused  list wallpapers in ~/Pictures/wallpapers that no scheme uses yet
+  theme-from-wallpaper --unused  list wallpapers in ~/Pictures/wallpapers that no scheme uses yet, newest added first
   theme-from-wallpaper --regenerate  rewrite every generated scheme from its wallpaper, after a change to this generator
   theme-from-wallpaper --online [--match]  suggest twenty wallpapers, five 5K photos, a car and a BMW from Unsplash, then from Wallhaven three 5K robots, five 4K-and-up cyborg girls, two 4K-and-up Final Fantasy and three 5K anime ones from night, city and open searches, as "label<TAB>preview image" rows, starred favorites first; passing a preview image as <image> downloads the full one into ~/Pictures/wallpapers first; --match keeps to colors like the active theme's wallpaper
   theme-from-wallpaper --tint    print the colors --match searches for, as a swatch and a name
@@ -199,6 +199,31 @@ def scheme_wallpapers():
         if m:
             used.add(os.path.basename(m.group(1)))
     return used
+
+
+def added_order(folder, names):
+    """Newest added first: the commit that added each name, since a checkout resets mtimes on every Mac; one not yet committed counts as newest."""
+    added = {}
+    try:
+        out = subprocess.run(
+            ["git", "-C", folder, "log", "--no-renames", "--diff-filter=A", "--name-only", "--format=%x00%ct"],
+            capture_output=True, text=True, timeout=20, check=True,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        out = ""
+    for block in out.split("\0")[1:]:
+        stamp, _, files = block.partition("\n")
+        for name in files.split("\n"):
+            if name and "/" not in name:
+                added.setdefault(name, int(stamp))
+    newest = max(added.values(), default=0) + 1
+
+    def key(name):
+        if name in added:
+            return added[name]
+        return max(newest, os.path.getmtime(os.path.join(folder, name)))
+
+    return sorted(names, key=lambda n: (-key(n), n))
 
 
 def access_key():
@@ -830,7 +855,7 @@ def main():
     if sys.argv[1:] == ["--unused"]:
         seen = scheme_wallpapers()
         for folder in WALLPAPERS:
-            for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+            for name in added_order(folder, os.listdir(folder)) if os.path.isdir(folder) else []:
                 if name.lower().endswith(IMAGES) and name not in seen:
                     seen.add(name)
                     print(os.path.join(folder, name))

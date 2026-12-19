@@ -8,7 +8,7 @@
   theme-vid intro|loop [enable|disable|toggle|status]  turn intros or loops on or off on this Mac; status exits 0 when on
   theme-vid prune [--dry-run]            remove every video theme that is neither starred nor active, with its cached still and clips; sync skips it from then on
   theme-vid restore                      forget every pruned theme, so the next sync brings them all back
-  theme-vid available                    list the catalog's schemes this Mac does not have, for the wallpaper search
+  theme-vid available                    list the catalog's schemes this Mac does not have, newest theme repo first, for the wallpaper search
   theme-vid add <scheme>                 bring one of those back into the picker
 
 Each scheme takes its palette from the theme's colors.toml. Nothing is stored in a repo but the schemes: stills and clips download on first use into ~/.cache/theme-vid, so each Mac fetches only what it shows.
@@ -32,6 +32,7 @@ ACTIVE = os.path.join(HOME, ".config/colorscheme/active/active-colorscheme.sh")
 CACHE = os.path.join(HOME, ".cache/theme-vid")
 # Every scheme the last sync saw, kept or not, so the wallpaper search can offer the ones not kept.
 CATALOG = os.path.join(CACHE, "catalog")
+ADDED = os.path.join(CACHE, "catalog-added.json")
 STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local/state"), "wallpaper-intro")
 OFF = {"intro": os.path.join(STATE, "off"), "loop": os.path.join(STATE, "loop-off")}
 # The loop is a second encode of the intro; CRF 16 keeps all of the intro's detail, where a fixed 7 Mbps lost an eighth of it.
@@ -165,17 +166,17 @@ def catalog():
             intro, loop = (next((f"backgrounds/{kind}/{os.path.basename(stem)}{e}" for e in CLIPS if f"backgrounds/{kind}/{os.path.basename(stem)}{e}" in paths), None) for kind in ("intros", "loops"))
             if (intro or loop) and all(SAFE.fullmatch(x) for x in (path, intro, loop) if x):
                 walls.append((path, intro, loop))
-        return (repo["name"], repo["default_branch"], walls) if walls else None
+        return (repo["name"], repo["default_branch"], walls, repo.get("created_at") or "") if walls else None
 
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
         scanned = [x for x in pool.map(scan, repos) if x]
     found = [x for x in scanned if isinstance(x, tuple)]
     failed = [x for x in scanned if isinstance(x, str)]
     best = {}
-    for name, branch, walls in found:
+    for name, branch, walls, created in found:
         slug, version = slug_of(name)
         if slug and SAFE.fullmatch(name) and SAFE.fullmatch(branch) and (slug not in best or version > best[slug][0]):
-            best[slug] = (version, name, branch, walls)
+            best[slug] = (version, name, branch, walls, created)
     return best, failed
 
 
@@ -203,7 +204,15 @@ def write(path, text):
 
 def available():
     have = set(os.listdir(os.path.realpath(SCHEMES))) if os.path.isdir(SCHEMES) else set()
-    return sorted(n for n in os.listdir(CATALOG) if n.endswith("-vid-colors.sh") and n not in have) if os.path.isdir(CATALOG) else []
+    if not os.path.isdir(CATALOG):
+        return []
+    try:
+        with open(ADDED) as f:
+            added = json.load(f)
+    except (OSError, ValueError):
+        added = {}
+    names = sorted(n for n in os.listdir(CATALOG) if n.endswith("-vid-colors.sh") and n not in have)
+    return sorted(names, key=lambda n: added.get(n, ""), reverse=True)
 
 
 def add(name):
@@ -236,8 +245,8 @@ def sync():
     os.makedirs(LIST, exist_ok=True)
     stored = os.path.realpath(SCHEMES)
     os.makedirs(CATALOG, exist_ok=True)
-    written, seen = set(), set()
-    for slug, (_, repo, branch, walls) in sorted(best.items()):
+    written, seen, added = set(), set(), {}
+    for slug, (_, repo, branch, walls, created) in sorted(best.items()):
         toml = subprocess.run(["curl", "-fsSL", f"https://raw.githubusercontent.com/{OWNER}/{repo}/{branch}/colors.toml"], capture_output=True, text=True).stdout
         try:
             colors = palette(toml)
@@ -250,6 +259,7 @@ def sync():
             text = scheme_text(repo, branch, still, intro, loop, colors, slug)
             write(os.path.join(CATALOG, name), text)
             seen.add(name)
+            added[name] = created
             if os.path.exists(os.path.join(PRUNED, name)):
                 continue
             target, link = os.path.join(stored, name), os.path.join(LIST, name)
@@ -262,6 +272,7 @@ def sync():
                     os.remove(link)
                 os.symlink(target, link)
             written.add(name)
+    write(ADDED, json.dumps(added, indent=0, sort_keys=True))
     # Only a clean run may retire schemes, so a network hiccup never deletes themes.
     if not problems:
         for name in set(os.listdir(CATALOG)) - seen:
