@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # to-desktop <verb> [args] — land an effect on the machine you are sitting at.
-# usage: to-desktop open [--background] <url> | to-desktop clip <text|-> | to-desktop paste | to-desktop paste-image | to-desktop notify <title|-> <message> | to-desktop browser-debug | to-desktop active-tab | to-desktop media <path> | to-desktop helium-work <url> | to-desktop rex-front | to-desktop idle | to-desktop mail-inbox [signature] | to-desktop mail-open <digits>
+# usage: to-desktop open [--background] <url> | to-desktop clip <text|-> | to-desktop paste | to-desktop paste-image | to-desktop notify <title|-> <message> | to-desktop browser-debug | to-desktop active-tab | to-desktop media <path> | to-desktop helium-work <url> | to-desktop rex-front | to-desktop idle | to-desktop wallpaper | to-desktop mail-inbox [signature] | to-desktop mail-open <digits>
 #
 # One file is sender, receiver, and (as --forced) the restricted ssh entry point, because chezmoi
 # deploys it to every machine. Machine routing only - which multiplexer is live is `mux`'s question.
@@ -226,6 +226,15 @@ do_idle() {
   ioreg -c IOHIDSystem -d 4 -r -k HIDIdleTime | awk -F'= ' '/"HIDIdleTime"/ { printf "%d\n", $2 / 1e9; found = 1; exit } END { exit !found }'
 }
 
+do_wallpaper() {
+  mac_only wallpaper
+  local active="$HOME/.config/colorscheme/active/active-colorscheme.sh" still="" newest
+  # shellcheck source=/dev/null
+  [ -f "$active" ] && still="$(. "$active" >/dev/null 2>&1; printf '%s' "${wallpaper:-}")"
+  newest="$(git -C "$HOME/Developer/wallpapers" log -1 --format=%ct 2>/dev/null)"
+  printf '%s\n%s\n' "$still" "$newest"
+}
+
 MAIL_DIR="$HOME/Library/Mail/V10"
 
 MAIL_INBOX_SQL="
@@ -358,7 +367,7 @@ ship() {
   printf '\033P@kitty-cmd{"cmd":"launch","version":[0,26,0],"no_response":true,"payload":{"args":["open",%s"%s"],"type":"background"}}\033\\' "$bg" "$2" >/dev/tty 2>/dev/null || return 1
 }
 
-verb="${1:-}"; [ -n "$verb" ] || die "missing verb (open | clip | paste | paste-image | notify | browser-debug | active-tab | helium-work | rex-front | idle | mail-inbox | mail-open)" 2
+verb="${1:-}"; [ -n "$verb" ] || die "missing verb (open | clip | paste | paste-image | notify | browser-debug | active-tab | helium-work | rex-front | idle | wallpaper | mail-inbox | mail-open)" 2
 shift
 
 # Restricted ssh entry: authorized_keys forces this, so $SSH_ORIGINAL_COMMAND is re-parsed against the same verbs.
@@ -375,7 +384,7 @@ if [ "$verb" = --forced ]; then
   verb="${1:-}"; [ -n "$verb" ] || die "forced: empty command" 2
   shift
   # SAFETY: paste/paste-image hand the workstation's whole clipboard to the key holder, one step wider than active-tab.
-  case "$verb" in open | clip | paste | paste-image | notify | browser-debug | active-tab | media-recv | helium-work | rex-front | idle | mail-inbox | mail-open) ;; *) die "forced: verb not permitted: $verb" 2 ;; esac
+  case "$verb" in open | clip | paste | paste-image | notify | browser-debug | active-tab | media-recv | helium-work | rex-front | idle | wallpaper | mail-inbox | mail-open) ;; *) die "forced: verb not permitted: $verb" 2 ;; esac
   at_desktop || die "forced mode only runs on the workstation" 2
 fi
 
@@ -442,6 +451,9 @@ case "$verb" in
   idle)
     if at_desktop; then do_idle; else relay_read idle; fi
     ;;
+  wallpaper)
+    if at_desktop; then do_wallpaper; else relay_read wallpaper; fi
+    ;;
   mail-inbox)
     if at_desktop; then do_mail_inbox "${1:-}"; else relay_read mail-inbox ${1:+"$1"}; fi
     ;;
@@ -479,5 +491,5 @@ case "$verb" in
     cat > "$MEDIA_DIR/$name" || die "media-recv: write failed"
     do_media "$MEDIA_DIR/$name"
     ;;
-  *) die "unknown verb '$verb' (open | clip | paste | paste-image | notify | browser-debug | active-tab | media | helium-work | rex-front | idle | mail-inbox | mail-open)" 2 ;;
+  *) die "unknown verb '$verb' (open | clip | paste | paste-image | notify | browser-debug | active-tab | media | helium-work | rex-front | idle | wallpaper | mail-inbox | mail-open)" 2 ;;
 esac
