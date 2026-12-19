@@ -228,11 +228,13 @@ do_idle() {
 
 do_wallpaper() {
   mac_only wallpaper
-  local active="$HOME/.config/colorscheme/active/active-colorscheme.sh" still="" newest
+  local active="$HOME/.config/colorscheme/active/active-colorscheme.sh" still="" newest name=""
   # shellcheck source=/dev/null
   [ -f "$active" ] && still="$(. "$active" >/dev/null 2>&1; printf '%s' "${wallpaper:-}")"
   newest="$(git -C "$HOME/Developer/wallpapers" log -1 --format=%ct 2>/dev/null)"
-  printf '%s\n%s\n' "$still" "$newest"
+  [ -f "$active" ] && name="$(readlink "$active" 2>/dev/null)"
+  name="${name##*/}"
+  printf '%s\n%s\n%s\n' "$still" "$newest" "${name%-colors.sh}"
 }
 
 MAIL_DIR="$HOME/Library/Mail/V10"
