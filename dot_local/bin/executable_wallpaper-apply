@@ -1,13 +1,67 @@
 #!/usr/bin/env bash
-# No argument (sketchybar) skips screens that already match; a path always sets, since the readback lags.
+# No argument (sketchybar) skips screens that already match; a path always sets; --intro plays intros/<stem>.mp4 beside the still, then loops/<stem>.mp4.
 [[ "$OSTYPE" == darwin* ]] || exit 0
 
+switch=0
+if [ "${1:-}" = --intro ]; then
+  switch=1
+  shift
+fi
 wallpaper="${1:-}"
+player="$HOME/.local/libexec/wallpaper-intro"
+vid="$HOME/.local/bin/theme-vid"
+state="${XDG_STATE_HOME:-$HOME/.local/state}/wallpaper-intro"
+# A theme's own loop is loops/<stem>.mp4; one built from its intro carries the builder's version, so a better builder rebuilds them all.
+built=seam3
+
+clip_for() {
+  local stem=${2##*/} ext
+  stem=${stem%.*}
+  for ext in mp4 m4v mov; do
+    [ -f "${2%/*}/$1/$stem.$ext" ] && printf '%s' "${2%/*}/$1/$stem.$ext" && return 0
+  done
+  return 1
+}
+
+# A real switch plays the intro and builds a missing loop; any other set only shows a loop already on its way, so the picker preview stays cheap.
+play() {
+  local still=$1 intro=- loop=- next stem
+  [ -x "$player" ] && [ -f "$still" ] || return 1
+  if [ "$switch" = 1 ] && [ ! -e "$state/off" ]; then intro=$(clip_for intros "$still") || intro=-; fi
+  if [ ! -e "$state/loop-off" ]; then
+    stem=${still##*/}
+    next="${still%/*}/loops/${stem%.*}.$built.mp4"
+    if loop=$(clip_for loops "$still"); then
+      :
+    elif [ -f "$next" ]; then
+      loop=$next
+    elif [ -e "$next.part" ]; then
+      loop=$next
+    elif [ "$switch" = 1 ] && [ -x "$vid" ] && source_intro=$(clip_for intros "$still"); then
+      nohup "$vid" build-loop "$source_intro" "$next" </dev/null >/dev/null 2>&1 &
+      loop=$next
+    else
+      loop=-
+    fi
+  fi
+  # A running player takes the request and crossfades to it; otherwise one starts. It sets the desktop picture itself.
+  mkdir -p "$state"
+  printf '%s\n%s\n%s\n' "$still" "$intro" "$loop" >"$state/request.$$" && mv -f "$state/request.$$" "$state/request"
+  pkill -USR1 -x wallpaper-intro && return 0
+  # No fd stays open, so a $(...) caller never waits on it.
+  nohup "$player" "$still" "$intro" "$loop" </dev/null >/dev/null 2>&1 &
+}
+
+if [ -n "$wallpaper" ] && play "$wallpaper"; then
+  exit 0
+fi
+
 only_changed=0
 if [ -z "$wallpaper" ]; then
   only_changed=1
   active="$HOME/.config/colorscheme/active/active-colorscheme.sh"
   [ -f "$active" ] || exit 0
+  # shellcheck source=/dev/null
   wallpaper=$(. "$active" >/dev/null 2>&1; printf '%s' "$wallpaper")
 fi
 [ -n "$wallpaper" ] && [ -f "$wallpaper" ] || exit 0
@@ -29,3 +83,7 @@ function run(argv) {
     workspace.setDesktopImageURLForScreenOptionsError(url, screen, options, null);
   }
 }' "$wallpaper" "$only_changed" >/dev/null 2>&1 || true
+
+# A login, wake or display change finds no player running; bring the active wallpaper's loop back.
+[ "$only_changed" = 1 ] && ! pgrep -x wallpaper-intro >/dev/null && play "$wallpaper"
+exit 0

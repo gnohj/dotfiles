@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# sources: {{ include "dot_local/libexec/tasks-reminders.swift" | sha256sum }} {{ include "dot_local/libexec/tasks-reminders.Info.plist" | sha256sum }} {{ include "dot_local/libexec/cpu-temp.swift" | sha256sum }}
+# sources: {{ include "dot_local/libexec/tasks-reminders.swift" | sha256sum }} {{ include "dot_local/libexec/tasks-reminders.Info.plist" | sha256sum }} {{ include "dot_local/libexec/cpu-temp.swift" | sha256sum }} {{ include "dot_local/libexec/wallpaper-intro.swift" | sha256sum }}
 set -euo pipefail
 
 [ "$(uname -s)" = Darwin ] || exit 0
@@ -17,3 +17,10 @@ for src in *.swift; do
   swiftc -O -o "$out/${src%.swift}" "$src" ${plist[@]+"${plist[@]}"} && mv -f "$out/${src%.swift}" "${src%.swift}" && echo "libexec: built ${src%.swift}"
   rm -rf "$out"
 done
+
+# A running player is the old build, which a new hand-off signal would only kill; restart it on the active wallpaper.
+if pgrep -x wallpaper-intro >/dev/null; then
+  pkill -x wallpaper-intro || true
+  for _ in {1..40}; do pgrep -x wallpaper-intro >/dev/null || break; sleep 0.05; done
+  "$HOME/.local/bin/wallpaper-apply" >/dev/null 2>&1 || true
+fi

@@ -6,10 +6,11 @@
   theme-from-wallpaper --regenerate  rewrite every generated scheme from its wallpaper, after a change to this generator
   theme-from-wallpaper --online [--match]  suggest twenty wallpapers, five 5K photos, a car and a BMW from Unsplash, then from Wallhaven three 5K robots, five 4K-and-up cyborg girls, two 4K-and-up Final Fantasy and three 5K anime ones from night, city and open searches, as "label<TAB>preview image" rows, starred favorites first; passing a preview image as <image> downloads the full one into ~/Pictures/wallpapers first; --match keeps to colors like the active theme's wallpaper
   theme-from-wallpaper --tint    print the colors --match searches for, as a swatch and a name
-  theme-from-wallpaper --favorite <preview>  star or unstar a suggestion; a starred one comes back at the top of the next --online, an unstarred one is dropped then
+  theme-from-wallpaper --favorite <preview|name-colors.sh>  star or unstar a suggestion, which then comes back at the top of the next --online, or a theme, which the picker lists first
   theme-from-wallpaper --rows    print the rows of the last --online again, with stars as they are now
   theme-from-wallpaper --favorites  print kept favorites as "preview image<TAB>label" rows, first dropping unstarred ones unless --keep follows
   theme-from-wallpaper --themes  print the scheme file names, newest generated first and hand-made ones last
+  theme-from-wallpaper --starred-themes  print the starred scheme file names that still exist
   theme-from-wallpaper --delete-theme <name-colors.sh>  delete a generated scheme, its synced copy, and its wallpaper when no other scheme uses it
 
 --online needs UNSPLASH_ACCESS_KEY, from the environment or ~/.zsh_gnohj_env.secrets, for the photos; Wallhaven needs no key.
@@ -43,6 +44,8 @@ ROWS = os.path.join(CACHE, "rows.json")
 POOL = os.path.join(CACHE, "pool.json")
 # One marker per Unsplash photo id, inside the synced wallpapers repo, so no machine re-downloads another's pick under a new name.
 DOWNLOADED = os.path.join(WALLPAPERS[0], ".unsplash")
+# One empty marker per starred theme, synced the same way, so two machines starring at once never conflict.
+STARRED_THEMES = os.path.join(WALLPAPERS[0], ".starred-themes")
 UNSPLASH = os.environ.get("UNSPLASH_API", "https://api.unsplash.com")
 WALLHAVEN = os.environ.get("WALLHAVEN_API", "https://wallhaven.cc/api/v1")
 COUNTS = {"photo": 5, "car": 1, "bmw": 1, "mech": 3, "cyborg": 5, "ff": 2, "anime": 3}
@@ -554,7 +557,15 @@ def starred():
 
 
 def favorite(preview):
-    """Flip the star on a suggestion or favorite row; anything else, such as a local wallpaper, is left alone."""
+    """Flip the star on a theme, suggestion or favorite row; anything else, such as a local wallpaper, is left alone."""
+    if os.path.basename(preview) == preview and preview.endswith(".sh") and os.path.exists(os.path.join(LIST, preview)):
+        marker = os.path.join(STARRED_THEMES, preview)
+        if os.path.exists(marker):
+            os.remove(marker)
+        else:
+            os.makedirs(STARRED_THEMES, exist_ok=True)
+            open(marker, "w").close()
+        return
     if os.path.dirname(os.path.abspath(preview)) not in (SUGGESTIONS, FAVORITES):
         return
     try:
@@ -595,7 +606,7 @@ def prune_favorites():
 
 
 def themes():
-    """Scheme names, newest first; a generated one dates from its first commit in the synced repo, the same on every machine, else from its file."""
+    """Scheme names, newest first, then video themes; a generated one dates from its first commit in the synced repo, the same on every machine, else from its file."""
     added = {}
     repo = os.path.realpath(SCHEMES)
     try:
@@ -619,11 +630,22 @@ def themes():
             continue
         stamp = added.get(name) or os.path.getmtime(os.path.realpath(path)) if generated else 0
         order.append((-stamp, name))
-    return [name for _, name in sorted(order)]
+    # Video themes come after every other theme, alphabetical, so a synced batch of them never buries your own.
+    return [name for _, name in sorted(order, key=lambda o: (o[1].endswith("-vid-colors.sh"), 0 if o[1].endswith("-vid-colors.sh") else o[0], o[1]))]
+
+
+def starred_themes():
+    names = os.listdir(STARRED_THEMES) if os.path.isdir(STARRED_THEMES) else []
+    return {n for n in names if os.path.exists(os.path.join(LIST, n))}
 
 
 def delete_theme(name):
     link = os.path.join(LIST, os.path.basename(name))
+    if link.endswith("-vid-colors.sh"):
+        vid = os.path.join(HOME, ".local/bin/theme-vid")
+        if not os.access(vid, os.X_OK):
+            sys.exit(f"{os.path.basename(link)} is a video theme; remove it on the Mac with theme-vid.")
+        sys.exit(subprocess.run([vid, "remove", link]).returncode)
     try:
         with open(link, errors="replace") as f:
             m = re.search(r'^# Generated from .* by theme-from-wallpaper\.\nwallpaper="([^"\n]+)"', f.read(), re.M)
@@ -636,6 +658,8 @@ def delete_theme(name):
     stored = os.path.realpath(link)
     image = m.group(1).replace("$HOME", HOME)
     os.remove(link)
+    if os.path.exists(os.path.join(STARRED_THEMES, os.path.basename(link))):
+        os.remove(os.path.join(STARRED_THEMES, os.path.basename(link)))
     if os.path.dirname(stored) == os.path.realpath(SCHEMES) and os.path.isfile(stored):
         os.remove(stored)
     # The Unsplash marker stays, so a deleted download is never suggested again.
@@ -837,6 +861,9 @@ def main():
         return
     if sys.argv[1:] == ["--themes"]:
         print("\n".join(themes()))
+        return
+    if sys.argv[1:] == ["--starred-themes"]:
+        print("\n".join(sorted(starred_themes())))
         return
     if len(sys.argv) == 3 and sys.argv[1] == "--delete-theme":
         delete_theme(sys.argv[2])

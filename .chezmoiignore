@@ -94,6 +94,7 @@ Library/
 .local/bin/helium-personal
 .local/bin/helium-app
 .local/bin/wallpaper-apply
+.local/bin/theme-vid
 .local/bin/macos-upgrade-check
 .local/bin/media-control-bridge
 .local/bin/sketchybar-update
@@ -124,6 +125,7 @@ Library/
 .local/libexec/tasks-reminders.swift
 .local/libexec/tasks-reminders.Info.plist
 .local/libexec/cpu-temp.swift
+.local/libexec/wallpaper-intro.swift
 .local/libexec/rift-layout
 .local/bin/rift-focus-keeper
 .chezmoiscripts/build-libexec-helpers.sh

@@ -3,7 +3,7 @@
 # shellcheck disable=SC1091,SC2034
 
 if [ -r "$HOME/.config/colorscheme/active/active-colorscheme.sh" ]; then
-  unset gnohj_text gnohj_selection
+  unset gnohj_text gnohj_selection wallpaper_source wallpaper_intro_source
   . "$HOME/.config/colorscheme/active/active-colorscheme.sh"
 fi
 if [ -r "$HOME/.config/colorscheme/omarchy-palette.sh" ]; then

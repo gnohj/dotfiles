@@ -31,7 +31,9 @@ fi
 full() { [ "$preview_only" = 1 ] || "$@"; }
 
 # A name builds that scheme; no name rebuilds the active one. Every full run builds everything.
+switching=0
 if [ -n "${1:-}" ]; then
+  switching=1
   colorscheme_profile="$1"
   colorscheme_file="$HOME/.config/colorscheme/list/$colorscheme_profile"
 else
@@ -2555,9 +2557,19 @@ if typeset -f generate_ls_colors >/dev/null 2>&1; then
   echo "LS_COLORS updated for fd, ls, and eza."
 fi
 
+# A video theme downloads its still on first use, and a real switch to one waits briefly for its intro as well.
+intro=()
+if [ -n "${wallpaper_source:-}" ] && [ -x "$HOME/.local/bin/theme-vid" ]; then
+  if [ "$preview_only" = 0 ] && [ "$switching" = 1 ]; then
+    "$HOME/.local/bin/theme-vid" fetch --clip 8 "$colorscheme_file" >/dev/null 2>&1 && intro=(--intro)
+  else
+    "$HOME/.local/bin/theme-vid" fetch "$colorscheme_file" >/dev/null 2>&1
+  fi
+fi
+
 # Set the wallpaper (skip if file doesn't exist)
 if [ -n "$wallpaper" ] && [ -x "$HOME/.local/bin/wallpaper-apply" ]; then
-  "$HOME/.local/bin/wallpaper-apply" "$wallpaper"
+  "$HOME/.local/bin/wallpaper-apply" ${intro[@]+"${intro[@]}"} "$wallpaper"
 fi
 
 # Last, so only a finished switch notifies Infinitary.

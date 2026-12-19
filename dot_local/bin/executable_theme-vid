@@ -1,0 +1,520 @@
+#!/usr/bin/env python3
+"""Video themes: bjarneo's Omarchy themes, whose wallpapers come with intro or loop clips, as schemes in the theme picker.
+
+  theme-vid sync                         write a <theme>-<wallpaper>-vid-colors.sh scheme per wallpaper into ~/Pictures/wallpapers/schemes and link it into ~/.config/colorscheme/list
+  theme-vid fetch [--clip SECONDS] <scheme>  download the scheme's still if missing, and with --clip wait up to SECONDS for its intro and start its loop download; exit 1 when something is not ready
+  theme-vid prefetch <scheme> <hover-file>   what the picker runs on every cursor move: after a short rest on the row, fetch the still, then start the intro download
+  theme-vid build-loop <intro> <loop>    build a forward loop from an intro: from the frame most like the still to the end, its wrap a slow dissolve
+  theme-vid intro|loop [enable|disable|toggle|status]  turn intros or loops on or off on this Mac; status exits 0 when on
+  theme-vid prune [--dry-run]            remove every video theme that is neither starred nor active, with its cached still and clips; sync skips it from then on
+  theme-vid restore                      forget every pruned theme, so the next sync brings them all back
+  theme-vid available                    list the catalog's schemes this Mac does not have, for the wallpaper search
+  theme-vid add <scheme>                 bring one of those back into the picker
+
+Each scheme takes its palette from the theme's colors.toml. Nothing is stored in a repo but the schemes: stills and clips download on first use into ~/.cache/theme-vid, so each Mac fetches only what it shows.
+"""
+import concurrent.futures
+import fcntl
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+HOME = os.path.expanduser("~")
+LIST = os.path.join(HOME, ".config/colorscheme/list")
+SCHEMES = os.path.join(HOME, "Pictures/wallpapers/schemes")
+# Both synced with the wallpapers repo, one empty marker per scheme, so every Mac keeps the same picks.
+STARRED = os.path.join(HOME, "Pictures/wallpapers/.starred-themes")
+PRUNED = os.path.join(HOME, "Pictures/wallpapers/.pruned-vid-themes")
+ACTIVE = os.path.join(HOME, ".config/colorscheme/active/active-colorscheme.sh")
+CACHE = os.path.join(HOME, ".cache/theme-vid")
+# Every scheme the last sync saw, kept or not, so the wallpaper search can offer the ones not kept.
+CATALOG = os.path.join(CACHE, "catalog")
+STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(HOME, ".local/state"), "wallpaper-intro")
+OFF = {"intro": os.path.join(STATE, "off"), "loop": os.path.join(STATE, "loop-off")}
+# The loop is a second encode of the intro; CRF 16 keeps all of the intro's detail, where a fixed 7 Mbps lost an eighth of it.
+LOOP_QUALITY = ["-crf", "16", "-maxrate", "24M", "-bufsize", "36M"]
+SEAM = 1.25
+OWNER = "bjarneo"
+MARK = "by theme-vid."
+CLIPS = (".mp4", ".m4v", ".mov")
+STILLS = (".webp", ".jpg", ".jpeg", ".png")
+# Everything below lands inside double quotes in a file every theme consumer sources.
+SAFE = re.compile(r"[A-Za-z0-9._/:-]+")
+HEX = re.compile(r"#[0-9a-fA-F]{6}")
+REST = 0.25
+
+
+def gh(path, paginate=False):
+    args = ["gh", "api", path] + (["--paginate", "--slurp"] if paginate else [])
+    out = subprocess.run(args, capture_output=True, text=True, timeout=60, check=True).stdout
+    data = json.loads(out)
+    return [x for page in data for x in page] if paginate else data
+
+
+def curl(url, dest):
+    r = subprocess.run(["curl", "-fsSL", "--retry", "2", "--connect-timeout", "10", "--max-time", "600", "-o", dest, url], capture_output=True)
+    return r.returncode == 0 and os.path.isfile(dest) and os.path.getsize(dest) > 1024
+
+
+def lin(c):
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def gam(c):
+    return 12.92 * c if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055
+
+
+def to_lab(h):
+    r, g, b = (lin(int(h[i : i + 2], 16) / 255) for i in (1, 3, 5))
+    lc = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
+    mc = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
+    sc = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
+    return (
+        0.2104542553 * lc + 0.7936177850 * mc - 0.0040720468 * sc,
+        1.9779984951 * lc - 2.4285922050 * mc + 0.4505937099 * sc,
+        0.0259040371 * lc + 0.7827717662 * mc - 0.8086757660 * sc,
+    )
+
+
+def from_lab(L, a, b):
+    lc = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3
+    mc = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3
+    sc = (L - 0.0894841775 * a - 1.2914855480 * b) ** 3
+    rgb = (
+        4.0767416621 * lc - 3.3077115913 * mc + 0.2309699292 * sc,
+        -1.2684380046 * lc + 2.6097574011 * mc - 0.3413193965 * sc,
+        -0.0041960863 * lc - 0.7034186147 * mc + 1.7076147010 * sc,
+    )
+    return "#%02x%02x%02x" % tuple(round(255 * gam(min(1, max(0, v)))) for v in rgb)
+
+
+def mix(a, b, t):
+    """t of the way from a to b, in OKLab so a blend never greys out."""
+    pa, pb = to_lab(a), to_lab(b)
+    return from_lab(*(x + (y - x) * t for x, y in zip(pa, pb, strict=True)))
+
+
+def palette(toml):
+    """Every gnohj slot from an Omarchy colors.toml: the slots omarchy-palette.sh maps take the same keys, the rest are blends of them."""
+    c = {}
+    for line in toml.splitlines():
+        m = re.match(r'\s*([a-z_]+)\s*=\s*"(#[0-9a-fA-F]{6})"', line)
+        if m:
+            c[m.group(1)] = m.group(2).lower()
+    need = ("background", "foreground", "red", "yellow", "green", "cyan", "blue", "magenta")
+    if any(k not in c for k in need):
+        raise ValueError("colors.toml lacks " + ", ".join(k for k in need if k not in c))
+
+    def k(*keys):
+        return next(c[x] for x in keys if x in c)
+
+    bg, fg = c["background"], c["foreground"]
+    dark_bg = k("dark_background", "background")
+    darker_bg = k("darker_background", "dark_background", "background")
+    lighter_bg = k("lighter_background", "selection", "background")
+    dark_fg = k("dark_foreground", "muted", "foreground")
+    muted = k("muted", "dark_foreground", "lighter_background")
+    selection = k("selection", "lighter_background")
+    accent = k("accent", "blue")
+    orange = k("orange", "bright_yellow", "yellow")
+    bright = {x: k("bright_" + x, x) for x in ("red", "yellow", "green", "cyan", "blue", "magenta")}
+    red, yellow, green, cyan, blue, magenta = (c[x] for x in ("red", "yellow", "green", "cyan", "blue", "magenta"))
+    p = {
+        "text": fg, "selection": selection,
+        "01": magenta, "02": green, "03": cyan, "04": blue, "05": yellow, "06": orange,
+        "07": dark_bg, "08": dark_fg, "09": dark_fg, "10": bg, "11": red, "12": bright["yellow"],
+        "13": dark_fg, "14": k("bright_foreground", "foreground"), "15": k("bright_yellow", "orange", "yellow"),
+        "16": selection, "17": muted, "24": accent, "26": lighter_bg,
+        "18": mix(blue, bg, 0.2), "19": mix(green, bg, 0.2), "20": mix(cyan, bg, 0.2), "21": mix(magenta, bg, 0.2), "22": mix(yellow, bg, 0.2), "23": mix(dark_fg, bg, 0.2),
+        "27": k("bright_foreground", "foreground"), "28": dark_bg, "29": green, "30": mix(bg, green, 0.18), "31": red, "32": mix(bg, red, 0.18),
+        "33": orange, "34": dark_bg, "35": cyan, "36": bright["green"], "37": bright["yellow"], "38": bright["magenta"],
+        "39": mix(blue, bg, 0.4), "40": green, "41": yellow, "42": k("light_foreground", "foreground"), "43": bright["cyan"], "44": bright["blue"],
+        "45": mix(bright["cyan"], k("bright_foreground", "foreground"), 0.5), "46": fg, "47": mix(dark_fg, muted, 0.5), "48": mix(dark_fg, fg, 0.4),
+        "49": bright["cyan"], "50": mix(cyan, bg, 0.2), "51": mix(green, cyan, 0.5), "52": bright["red"], "53": muted, "54": muted,
+        "55": mix(magenta, blue, 0.3), "56": darker_bg, "57": mix(cyan, bg, 0.25), "58": darker_bg,
+        "59": mix(cyan, bg, 0.35), "60": mix(green, bg, 0.35), "61": mix(blue, bg, 0.35), "62": mix(magenta, bg, 0.35), "63": mix(yellow, bg, 0.35),
+    }
+    return p
+
+
+def slug_of(repo):
+    m = re.fullmatch(r"omarchy-(.+?)(?:-v(\d+))?-theme", repo)
+    return (m.group(1), int(m.group(2) or 1)) if m else (None, 0)
+
+
+def catalog():
+    repos = [r for r in gh(f"users/{OWNER}/repos?per_page=100", paginate=True) if re.fullmatch(r"omarchy-[a-z0-9-]+-theme", r["name"]) and not r.get("archived")]
+
+    def scan(repo):
+        try:
+            tree = gh(f"repos/{OWNER}/{repo['name']}/git/trees/{repo['default_branch']}?recursive=1")["tree"]
+        except subprocess.CalledProcessError as e:
+            # A repo with no commits yet has no tree to read and nothing to offer.
+            return None if "empty" in (e.stdout or "") + (e.stderr or "") else f"{repo['name']}: could not list its files"
+        paths = {t["path"] for t in tree if t["type"] == "blob"}
+        if "colors.toml" not in paths:
+            return None
+        walls = []
+        for path in sorted(paths):
+            stem, ext = os.path.splitext(path)
+            if os.path.dirname(path) != "backgrounds" or ext.lower() not in STILLS:
+                continue
+            intro, loop = (next((f"backgrounds/{kind}/{os.path.basename(stem)}{e}" for e in CLIPS if f"backgrounds/{kind}/{os.path.basename(stem)}{e}" in paths), None) for kind in ("intros", "loops"))
+            if (intro or loop) and all(SAFE.fullmatch(x) for x in (path, intro, loop) if x):
+                walls.append((path, intro, loop))
+        return (repo["name"], repo["default_branch"], walls) if walls else None
+
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        scanned = [x for x in pool.map(scan, repos) if x]
+    found = [x for x in scanned if isinstance(x, tuple)]
+    failed = [x for x in scanned if isinstance(x, str)]
+    best = {}
+    for name, branch, walls in found:
+        slug, version = slug_of(name)
+        if slug and SAFE.fullmatch(name) and SAFE.fullmatch(branch) and (slug not in best or version > best[slug][0]):
+            best[slug] = (version, name, branch, walls)
+    return best, failed
+
+
+def scheme_text(repo, branch, still, intro, loop, colors, slug):
+    raw = f"https://raw.githubusercontent.com/{OWNER}/{repo}/{branch}/"
+    local = f"$HOME/.cache/theme-vid/{slug}/{os.path.basename(still)}"
+    lines = ["#!/usr/bin/env bash", "#shellcheck disable=SC2034", f"# Video theme from {OWNER}/{repo} {MARK}", f'wallpaper="{local}"', f'wallpaper_source="{raw}{still}"']
+    lines += [f'wallpaper_{kind}_source="{raw}{clip}"' for kind, clip in (("intro", intro), ("loop", loop)) if clip]
+    lines += [f"gnohj_text={colors['text']}", f"gnohj_selection={colors['selection']}"]
+    lines += [f"gnohj_color{slot}={colors[slot]}" for slot in sorted(s for s in colors if s.isdigit())]
+    return "\n".join(lines) + "\n"
+
+
+def write(path, text):
+    try:
+        with open(path) as f:
+            if f.read() == text:
+                return
+    except OSError:
+        pass
+    with open(path + ".part", "w") as f:
+        f.write(text)
+    os.replace(path + ".part", path)
+
+
+def available():
+    have = set(os.listdir(os.path.realpath(SCHEMES))) if os.path.isdir(SCHEMES) else set()
+    return sorted(n for n in os.listdir(CATALOG) if n.endswith("-vid-colors.sh") and n not in have) if os.path.isdir(CATALOG) else []
+
+
+def add(name):
+    source = os.path.join(CATALOG, os.path.basename(name))
+    if not os.path.isfile(source) or not ours(source):
+        sys.exit(f"{name} is not in the catalog; run theme-vid sync.")
+    stored = os.path.realpath(SCHEMES)
+    target, link = os.path.join(stored, os.path.basename(name)), os.path.join(LIST, os.path.basename(name))
+    with open(source) as f:
+        write(target, f.read())
+    if os.path.lexists(link):
+        os.remove(link)
+    os.symlink(target, link)
+    marker = os.path.join(PRUNED, os.path.basename(name))
+    if os.path.exists(marker):
+        os.remove(marker)
+
+
+def ours(path):
+    try:
+        with open(path, errors="replace") as f:
+            return MARK in f.read(512)
+    except OSError:
+        return False
+
+
+def sync():
+    best, problems = catalog()
+    os.makedirs(SCHEMES, exist_ok=True)
+    os.makedirs(LIST, exist_ok=True)
+    stored = os.path.realpath(SCHEMES)
+    os.makedirs(CATALOG, exist_ok=True)
+    written, seen = set(), set()
+    for slug, (_, repo, branch, walls) in sorted(best.items()):
+        toml = subprocess.run(["curl", "-fsSL", f"https://raw.githubusercontent.com/{OWNER}/{repo}/{branch}/colors.toml"], capture_output=True, text=True).stdout
+        try:
+            colors = palette(toml)
+        except ValueError as e:
+            problems.append(f"{repo}: {e}")
+            continue
+        for still, intro, loop in walls:
+            scene = re.sub(r"^\d+-", "", os.path.splitext(os.path.basename(still))[0])
+            name = f"{slug}-{scene}-vid-colors.sh"
+            text = scheme_text(repo, branch, still, intro, loop, colors, slug)
+            write(os.path.join(CATALOG, name), text)
+            seen.add(name)
+            if os.path.exists(os.path.join(PRUNED, name)):
+                continue
+            target, link = os.path.join(stored, name), os.path.join(LIST, name)
+            if os.path.lexists(link) and not ours(link):
+                problems.append(f"{name}: a scheme that theme-vid did not write has this name")
+                continue
+            write(target, text)
+            if os.path.realpath(link) != target:
+                if os.path.lexists(link):
+                    os.remove(link)
+                os.symlink(target, link)
+            written.add(name)
+    # Only a clean run may retire schemes, so a network hiccup never deletes themes.
+    if not problems:
+        for name in set(os.listdir(CATALOG)) - seen:
+            os.remove(os.path.join(CATALOG, name))
+        for name in os.listdir(stored):
+            path = os.path.join(stored, name)
+            if name.endswith("-vid-colors.sh") and name not in written and ours(path):
+                os.remove(path)
+                link = os.path.join(LIST, name)
+                if os.path.islink(link):
+                    os.remove(link)
+    print(f"{len(written)} video schemes from {len(best)} themes")
+    if problems:
+        sys.exit("; ".join(problems))
+
+
+def cached_files(scheme):
+    (_, still), _, _ = read_scheme(scheme)
+    folder, stem = os.path.dirname(still), os.path.splitext(os.path.basename(still))[0]
+    found = [still, still + ".part"]
+    for sub in ("intros", "loops"):
+        d = os.path.join(folder, sub)
+        found += [os.path.join(d, n) for n in os.listdir(d) if n.split(".")[0] == stem] if os.path.isdir(d) else []
+    return [f for f in found if os.path.isfile(f)]
+
+
+def prune(dry_run):
+    keep = set(os.listdir(STARRED)) if os.path.isdir(STARRED) else set()
+    keep.add(os.path.basename(os.path.realpath(ACTIVE)))
+    stored = os.path.realpath(SCHEMES)
+    video = [n for n in os.listdir(stored) if n.endswith("-vid-colors.sh") and ours(os.path.join(stored, n))]
+    names = sorted(n for n in video if n not in keep)
+    files = [f for n in names for f in cached_files(os.path.join(stored, n))]
+    freed = sum(os.path.getsize(f) for f in files)
+    print(f"{'would remove' if dry_run else 'removed'} {len(names)} video themes and {len(files)} cached files ({freed / 1e9:.1f} GB); kept {len(video) - len(names)} starred or active")
+    if not dry_run:
+        drop(names, files)
+
+
+def drop(names, files):
+    stored = os.path.realpath(SCHEMES)
+    os.makedirs(PRUNED, exist_ok=True)
+    for f in files:
+        os.remove(f)
+    for n in names:
+        open(os.path.join(PRUNED, n), "w").close()
+        os.remove(os.path.join(stored, n))
+        link = os.path.join(LIST, n)
+        if os.path.islink(link):
+            os.remove(link)
+    for root, dirs, _ in os.walk(CACHE, topdown=False):
+        for d in dirs:
+            try:
+                os.rmdir(os.path.join(root, d))
+            except OSError:
+                pass
+
+
+def read_scheme(path):
+    path = path if os.sep in path else os.path.join(LIST, path)
+    with open(path, errors="replace") as f:
+        text = f.read()
+    if MARK not in text:
+        sys.exit(f"{path} is not a video theme.")
+    values = dict(re.findall(r'^(wallpaper|wallpaper_source|wallpaper_intro_source|wallpaper_loop_source)="([^"\n]*)"$', text, re.M))
+    if any(not SAFE.fullmatch(v.replace("$HOME", "")) for v in values.values()) or not {"wallpaper", "wallpaper_source"} <= values.keys():
+        sys.exit(f"{path} has a malformed source line.")
+    still = values["wallpaper"].replace("$HOME", HOME)
+    if not still.startswith(CACHE + os.sep):
+        sys.exit(f"{path} points its wallpaper outside {CACHE}.")
+    stem = os.path.splitext(os.path.basename(still))[0]
+
+    def clip(kind):
+        url = values.get(f"wallpaper_{kind}_source")
+        return (url, os.path.join(os.path.dirname(still), kind + "s", stem + os.path.splitext(url)[1])) if url else None
+
+    return (values["wallpaper_source"], still), clip("intro"), clip("loop")
+
+
+def download(url, dest):
+    """One downloader per file: the lock on its .part file turns every later one away until it is done."""
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    part = dest + ".part"
+    with open(part, "ab") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        if os.path.isfile(dest):
+            os.remove(part)
+            return
+        if curl(url, part):
+            os.replace(part, dest)
+        elif os.path.exists(part):
+            os.remove(part)
+
+
+def start(url, dest):
+    if not os.path.isfile(dest):
+        subprocess.Popen([sys.executable, os.path.abspath(__file__), "download", url, dest], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def wait(url, dest, seconds):
+    start(url, dest)
+    deadline = time.monotonic() + seconds
+    while not os.path.isfile(dest):
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.05)
+    return True
+
+
+def thumbs(path, fps=4):
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vf", f"fps={fps},scale=64:36,format=gray", "-f", "rawvideo", "-"], capture_output=True).stdout
+    size = 64 * 36
+    return [raw[i : i + size] for i in range(0, len(raw) - size + 1, size)]
+
+
+def loop_window(intro):
+    """Where the loop starts and how long the intro runs: the earliest frame about as close to the final still as any, leaving room for the seam and some motion."""
+    length = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", intro], capture_output=True, text=True).stdout or 0)
+    frames = thumbs(intro)
+    room = [i for i in range(len(frames)) if i / 4 <= length - 2 * SEAM - 1.5]
+    if not room or not length:
+        return 0.0, length
+    distance = [sum(abs(a - b) for a, b in zip(frames[i], frames[-1], strict=True)) for i in room]
+    best = min(distance)
+    return next(i for i, d in zip(room, distance, strict=True) if d <= best * 1.15 + 64 * 36) / 4, length
+
+
+def build_loop(intro, loop):
+    os.makedirs(os.path.dirname(loop), exist_ok=True)
+    part = loop + ".part"
+    with open(part, "ab") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        if os.path.isfile(loop) or not os.path.isfile(intro):
+            os.remove(part)
+            return
+        try:
+            start, length = loop_window(intro)
+        except (FileNotFoundError, ValueError):
+            os.remove(part)
+            return
+        span = length - start
+        # The tail comes from its own read and the body plays through in order, so ffmpeg never queues seconds of 4K frames.
+        inputs = ["-threads", "2", "-ss", str(start + span - SEAM), "-t", str(SEAM), "-i", intro, "-threads", "2", "-ss", str(start), "-t", str(span - SEAM), "-i", intro]
+        graph = (
+            "[0:v]setpts=PTS-STARTPTS[tail];[1:v]setpts=PTS-STARTPTS,split[h][m];"
+            f"[h]trim=end={SEAM},setpts=PTS-STARTPTS[head];[m]trim=start={SEAM},setpts=PTS-STARTPTS[mid];"
+            f"[tail][head]xfade=transition=fade:duration={SEAM}:offset=0[seam];[seam][mid]concat=n=2:v=1,format=yuv420p[v]"
+        )
+        # libx264, not VideoToolbox, whose quality sags toward the end and pops at the wrap; few threads and a short lookahead keep it near 1 GB.
+        r = subprocess.run(
+            ["nice", "-n", "10", "ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", graph, "-map", "[v]"]
+            + ["-c:v", "libx264", "-preset", "medium", *LOOP_QUALITY, "-threads", "4", "-x264-params", "rc-lookahead=10:sync-lookahead=0"]
+            + ["-an", "-movflags", "+faststart", "-f", "mp4", part],
+            capture_output=True,
+        )
+        if r.returncode == 0 and os.path.getsize(part) > 1024:
+            os.replace(part, loop)
+            # A loop from an older builder is named for its version, so it is never picked again.
+            stem = os.path.basename(loop).split(".")[0]
+            for old in os.listdir(os.path.dirname(loop)):
+                if old.startswith(stem + ".seam") and old.endswith(".mp4") and old != os.path.basename(loop):
+                    os.remove(os.path.join(os.path.dirname(loop), old))
+        else:
+            os.remove(part)
+
+
+def hovered(scheme, hover):
+    try:
+        with open(hover) as f:
+            return f.read().strip() == os.path.basename(scheme)
+    except OSError:
+        return False
+
+
+def main():
+    a = sys.argv[1:]
+    if a == ["sync"]:
+        sync()
+    elif len(a) == 3 and a[0] == "download":
+        download(a[1], a[2])
+    elif a[:1] == ["fetch"] and len(a) in (2, 4) and (len(a) == 2 or a[1] == "--clip"):
+        still, intro, loop = read_scheme(a[-1])
+        ok = wait(*still, 120)
+        if ok and len(a) == 4:
+            if loop and not os.path.exists(OFF["loop"]):
+                start(*loop)
+                # wallpaper-apply hands the player a loop that is on its way, which it knows by the .part file.
+                for _ in range(40):
+                    if os.path.exists(loop[1]) or os.path.exists(loop[1] + ".part"):
+                        break
+                    time.sleep(0.05)
+            if intro:
+                ok = wait(*intro, float(a[2]))
+        sys.exit(0 if ok else 1)
+    elif a[:1] == ["prefetch"] and len(a) == 3:
+        still, intro, _ = read_scheme(a[1])
+        time.sleep(REST)
+        if hovered(a[1], a[2]) and wait(*still, 120) and hovered(a[1], a[2]) and intro:
+            start(*intro)
+    elif a in (["prune"], ["prune", "--dry-run"]):
+        prune(len(a) == 2)
+    elif a == ["available"]:
+        print("\n".join(available()))
+    elif a[:1] == ["add"] and len(a) == 2:
+        add(a[1])
+    elif a[:1] == ["remove"] and len(a) == 2:
+        name = os.path.basename(a[1])
+        scheme = os.path.join(os.path.realpath(SCHEMES), name)
+        if not name.endswith("-vid-colors.sh") or not os.path.isfile(scheme):
+            sys.exit(f"{name} is not a video theme.")
+        if os.path.basename(os.path.realpath(ACTIVE)) == name:
+            sys.exit(f"{name} is the active theme.")
+        drop([name], cached_files(scheme))
+        star = os.path.join(STARRED, name)
+        if os.path.exists(star):
+            os.remove(star)
+        print(f"removed {name}")
+    elif a == ["restore"]:
+        for n in os.listdir(PRUNED) if os.path.isdir(PRUNED) else []:
+            os.remove(os.path.join(PRUNED, n))
+        print("run theme-vid sync to bring the pruned themes back")
+    elif a[:1] == ["build-loop"] and len(a) == 3:
+        build_loop(a[1], a[2])
+    elif a[:1] in (["intro"], ["loop"]) and len(a) <= 2:
+        kind, off = a[0], OFF[a[0]]
+        action = (a[1:] or ["status"])[0]
+        on = not os.path.exists(off)
+        if action == "toggle":
+            action = "disable" if on else "enable"
+        if action == "enable":
+            if os.path.exists(off):
+                os.remove(off)
+            print(f"wallpaper {kind}s on")
+        elif action == "disable":
+            os.makedirs(STATE, exist_ok=True)
+            open(off, "w").close()
+            # A running player holds the desktop until it ends; the still is already beneath it.
+            subprocess.run(["pkill", "-x", "wallpaper-intro"], capture_output=True)
+            print(f"wallpaper {kind}s off")
+        elif action == "status":
+            print("on" if on else "off")
+            sys.exit(0 if on else 1)
+        else:
+            sys.exit(__doc__)
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

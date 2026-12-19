@@ -9,6 +9,7 @@ setter="${COLORSCHEME_SET_SCRIPT:-$HOME/.config/zshrc/colorscheme-set.sh}"
 state="${XDG_STATE_HOME:-$HOME/.local/state}/colorscheme"
 lock="$state/lock"
 gen="${THEME_GENERATOR:-$HOME/.local/bin/theme-from-wallpaper}"
+vid="$HOME/.local/bin/theme-vid"
 new_row="+ search wallpapers"
 # ANSI indexes, not palette hexes, so the picker's own chrome follows the terminal as it repaints.
 fzf_colors="bg+:8,fg+:7,hl+:4,fg:2,info:8,prompt:4,pointer:4,marker:4,header:8,border:6"
@@ -66,20 +67,49 @@ image_preview() {
   thumb "$1" "$cols" "$lines" || printf '%s\n' "$1"
 }
 
+# A video theme whose clip was never fetched or built shows only its still until it is picked once.
+unfetched() {
+  local wp stem c
+  grep -q '^wallpaper_intro_source=' "$1" || return 1
+  wp=$(sed -n 's/^wallpaper="\(.*\)"$/\1/p' "$1")
+  wp=${wp/\$HOME/$HOME}
+  stem=${wp##*/}
+  stem=${stem%.*}
+  for c in "${wp%/*}/loops/$stem".{mp4,m4v,mov} "${wp%/*}/loops/$stem".*.mp4; do
+    [ -f "$c" ] && return 1
+  done
+  return 0
+}
+
 top_rows() {
-  local cur n f new="" first="" rest=""
+  local cur n f mark flag stars new="" first="" starred="" rest=""
   cur=$(cat "$state/origin" 2>/dev/null)
+  stars=$'\n'$("$gen" --starred-themes 2>/dev/null)$'\n'
   printf '%s\t%s\n' "$new_row" "$new_row"
   "$gen" --favorites --keep 2>/dev/null
   shopt -s nullglob nocasematch
-  [ -f "$list/${THEME_NEW:-}" ] && new="$THEME_NEW"$'\t'"$THEME_NEW"$'\n'
+  [ -f "$list/${THEME_NEW:-}" ] && new="$THEME_NEW"$'\t'"    $THEME_NEW"$'\n'
   while IFS= read -r n; do
     f="$list/$n"
     [ -e "$f" ] && [ "$n" != "${THEME_NEW:-}" ] || continue
     case "$n" in *"${COLORSCHEME_FILTER:-}"*) ;; *) continue ;; esac
-    if [ "$n" = "$cur" ]; then first="$n"$'\t'"$n  "$'\e[34m● active\e[m\n'; else rest+="$n"$'\t'"$n"$'\n'; fi
+    mark="  "
+    case "$stars" in *$'\n'"$n"$'\n'*) mark=$'\e[33m★\e[m ' ;; esac
+    flag="  "
+    if [ "$n" = "$cur" ]; then
+      flag=$'\e[34m●\e[m '
+    elif [ -x "$vid" ] && unfetched "$f"; then
+      flag=$'\e[2m⇣\e[m '
+    fi
+    if [ "$n" = "$cur" ]; then
+      first="$n"$'\t'"$mark$flag$n"$'\n'
+    elif [ "$mark" != "  " ]; then
+      starred+="$n"$'\t'"$mark$flag$n"$'\n'
+    else
+      rest+="$n"$'\t'"$mark$flag$n"$'\n'
+    fi
   done < <("$gen" --themes 2>/dev/null)
-  printf '%s' "$new$first$rest"
+  printf '%s' "$new$first$starred$rest"
 }
 
 fetch() {
@@ -89,7 +119,7 @@ fetch() {
 }
 
 wall_header() {
-  printf 'New theme from a wallpaper\nspace stars one to keep, r fetches a new batch\nc matches the active theme'"'"'s colors: '
+  printf 'New theme from a wallpaper\nspace stars one to keep, r fetches a new batch, ▶ are video themes you do not have\nc matches the active theme'"'"'s colors: '
   if [ -e "$state/match" ]; then printf 'on  %s\n' "$(cat "$state/tint" 2>/dev/null)"; else printf 'off\n'; fi
   head -n 1 "$state/online-error" 2>/dev/null
 }
@@ -102,6 +132,18 @@ preview() {
   esac
   [ -f "$list/$1" ] || return 0
   . "$list/$1"
+  # A video theme's still and intro download on first use; resting on the row starts both, as Omarchy prepares an intro on hover.
+  if [ -n "${wallpaper_source:-}" ] && [ -x "$vid" ]; then
+    printf '%s' "$1" >"$state/hover"
+    (
+      set -m
+      "$vid" prefetch "$list/$1" "$state/hover" &
+    ) >/dev/null 2>&1
+    for _ in {1..80}; do
+      [ -f "$wallpaper" ] && break
+      sleep 0.05
+    done
+  fi
   local live=OFF cols="${FZF_PREVIEW_COLUMNS:-60}" lines="${FZF_PREVIEW_LINES:-0}" used=7 c
   # With no named theme to return to, Esc could not undo a preview, so nothing is previewed.
   if [ ! -e "$state/live-off" ] && [ -s "$state/origin" ]; then
@@ -183,6 +225,14 @@ case "${1:-}" in
   exit 0
   ;;
 --image)
+  # A video theme from the catalog previews its still, fetched on first look.
+  case "$2" in vid:*)
+    "$vid" fetch "$HOME/.cache/theme-vid/catalog/${2#vid:}" >/dev/null 2>&1
+    wallpaper=$(sed -n 's/^wallpaper="\(.*\)"$/\1/p' "$HOME/.cache/theme-vid/catalog/${2#vid:}" 2>/dev/null)
+    image_preview "${wallpaper/\$HOME/$HOME}"
+    exit 0
+    ;;
+  esac
   image_preview "$2"
   exit 0
   ;;
@@ -193,6 +243,7 @@ case "${1:-}" in
 --wallpapers)
   "$gen" --rows
   "$gen" --unused | while IFS= read -r path; do printf '%s\t%s\n' "${path##*/}" "$path"; done
+  [ -x "$vid" ] && "$vid" available 2>/dev/null | while IFS= read -r n; do printf '\e[36m▶\e[m %s\tvid:%s\n' "${n%-colors.sh}" "$n"; done
   exit 0
   ;;
 --refresh)
@@ -211,7 +262,7 @@ case "${1:-}" in
   [ -e "$list/$2" ] || exit 0
   if [ "$2" = "$(cat "$state/origin" 2>/dev/null)" ]; then
     msg="${2%-colors.sh} is the active theme; switch to another first."
-  elif ! grep -q '^# Generated from .* by theme-from-wallpaper\.$' "$list/$2"; then
+  elif ! grep -qE '^# (Generated from .* by theme-from-wallpaper|Video theme from .* by theme-vid)\.$' "$list/$2"; then
     msg="${2%-colors.sh} is a built-in theme, so it stays."
   else
     printf '\n  Delete the %s theme and its wallpaper? [y/N] ' "${2%-colors.sh}" >/dev/tty
@@ -261,15 +312,18 @@ fi
 trap revert EXIT
 trap 'exit 129' HUP INT TERM
 
+# A star moves its row, so the cursor steps to the row after it, or before it at the end, and --track follows that one.
+# shellcheck disable=SC2016
+next_row='transform([ "$FZF_POS" -lt "$FZF_MATCH_COUNT" ] && echo "pos($((FZF_POS + 1)))" || echo "pos($((FZF_POS - 1)))")'
 # Open on the scheme below the new-theme row and favorites; with no active or new scheme, stay on the new-theme row so opening repaints nothing.
 pos=1
 if [ -f "$list/${THEME_NEW:-}" ] || [ -f "$list/$cur" ]; then pos=$((2 + $(grep -c . <<<"$favs"))); fi
 sel=$(printf '%s\n' "$rows" |
-  FZF_VIM_HEADER="${2:-Select a Color Scheme}"$'\n'"space stars or unstars a favorite, x deletes a generated theme" \
-    FZF_VIM_NORMAL_BINDS="tab:execute-silent($0 --toggle)+refresh-preview"$'\n'"space:execute-silent('$gen' --favorite {1})+reload-sync('$0' --list)"$'\n'"x:execute('$0' --delete-theme {1})+reload-sync('$0' --list)" \
+  FZF_VIM_HEADER="${2:-Select a Color Scheme}"$'\n'"space stars, x deletes, ⇣ animates once picked" \
+    FZF_VIM_NORMAL_BINDS="tab:execute-silent($0 --toggle)+refresh-preview"$'\n'"space:execute-silent('$gen' --favorite {1})+$next_row+reload-sync('$0' --list)"$'\n'"x:execute('$0' --delete-theme {1})+reload-sync('$0' --list)" \
     "$HOME/.local/bin/fzf-vim.sh" --prompt="${3:-Theme > }" \
     --color "$fzf_colors" --track --id-nth 1 --bind "start:reload-sync('$0' --list)" \
-    --ansi --delimiter '\t' --with-nth 2 --wrap --bind "load:pos($pos)+unbind(load)" --preview "$0 --preview {1}" --preview-window 'right:55%:border-left')
+    --ansi --delimiter '\t' --with-nth 2 --ellipsis '…' --bind "load:pos($pos)+unbind(load)" --preview "$0 --preview {1}" --preview-window 'right:55%:border-left')
 rc=$?
 sel="${sel%%$'\t'*}"
 # fzf-vim.sh runs fzf with --no-clear, which leaves the terminal on the alternate screen; step off it so a shell prompt does not draw over the picker.
@@ -292,11 +346,15 @@ if [ "$rc" = 0 ] && [ "$sel" = "$new_row" ]; then
   leave_screen
   [ "$rc" = 130 ] && exit 130
   img="${img#*$'\t'}"
-  if [ -n "$img" ]; then
-    THEME_NEW=$("$gen" "$img") && export THEME_NEW || {
+  if [[ "$img" == vid:* ]]; then
+    "$vid" add "${img#vid:}" && THEME_NEW="${img#vid:}" && export THEME_NEW
+  elif [ -n "$img" ]; then
+    if THEME_NEW=$("$gen" "$img"); then
+      export THEME_NEW
+    else
       echo "Press any key."
       read -rsn1
-    }
+    fi
   fi
   exec "$0" "$@"
 fi
@@ -304,10 +362,12 @@ fi
 if [ "$rc" = 0 ] && [[ "$sel" == /* ]] && [ -f "$sel" ]; then
   revert
   trap - EXIT
-  THEME_NEW=$("$gen" "$sel") && export THEME_NEW || {
+  if THEME_NEW=$("$gen" "$sel"); then
+    export THEME_NEW
+  else
     echo "Press any key."
     read -rsn1
-  }
+  fi
   exec "$0" "$@"
 fi
 

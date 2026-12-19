@@ -12,15 +12,10 @@ local function load_colors()
   end
 
   for line in file:lines() do
-    if
-      not line:match("^%s*#")
-      and not line:match("^%s*$")
-      and not line:match("^wallpaper=")
-    then
-      local name, value = line:match("^(%S+)=%s*(.+)")
-      if name and value then
-        colors[name] = value:gsub('"', "")
-      end
+    -- Only palette hexes: a scheme also carries paths and URLs (wallpaper, video theme sources) that nvim_set_hl rejects.
+    local name, value = line:match('^(gnohj_[%w_]+)=%s*"?(#%x%x%x%x%x%x)"?%s*$')
+    if name then
+      colors[name] = value
     end
   end
 
