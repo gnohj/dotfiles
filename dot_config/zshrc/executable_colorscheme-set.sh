@@ -2430,14 +2430,19 @@ EOF
 }
 
 # Backgrounded and silenced: a hung Infinitary holds the command's curl for up to two minutes.
+# With no local door the first mate runs elsewhere, so the note goes over ssh to INFINITARY_HOST (default dev-box).
 notify_infinitary() {
-  local axi theme
+  local axi theme words
   axi="$(command -v infinitary-axi)" || axi=/Applications/Infinitary.app/Contents/Resources/axi-bin/infinitary-axi
   [ -x "$axi" ] || return 0
   theme="$(readlink "$active_file")" || theme="$colorscheme_profile"
   theme="${theme##*/}"
   theme="${theme%.sh}"
-  "$axi" note --source colorscheme-set "terminal-theme-switched theme=${theme%-colors} background=$gnohj_color10 text=$gnohj_text accent=$gnohj_color04 attention=$gnohj_color24 danger=$gnohj_color11 activity=$gnohj_color02" >/dev/null 2>&1 &
+  words="terminal-theme-switched theme=${theme%-colors} background=$gnohj_color10 text=$gnohj_text accent=$gnohj_color04 attention=$gnohj_color24 danger=$gnohj_color11 activity=$gnohj_color02"
+  {
+    "$axi" note --source colorscheme-set "$words" 2>&1 | grep -q NO_CHANNEL &&
+      ssh -o BatchMode=yes -o ConnectTimeout=5 "${INFINITARY_HOST:-dev-box}" 'infinitary-axi note --source colorscheme-set "$(cat)"' <<<"$words"
+  } </dev/null >/dev/null 2>&1 &
 }
 
 # Omarchy: skip the generators it has its own theme file for, but still emit the behaviour-bearing configs and every surface it themes nothing for.
