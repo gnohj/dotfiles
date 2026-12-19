@@ -4,7 +4,7 @@
   theme-vid sync                         write a <theme>-<wallpaper>-vid-colors.sh scheme per wallpaper into ~/Pictures/wallpapers/schemes and link it into ~/.config/colorscheme/list
   theme-vid fetch [--clip SECONDS] <scheme>  download the scheme's still if missing, and with --clip wait up to SECONDS for its intro and start its loop download; exit 1 when something is not ready
   theme-vid prefetch <scheme> <hover-file>   what the picker runs on every cursor move: after a short rest on the row, fetch the still, then start the intro download
-  theme-vid build-loop <intro> <loop>    build a forward loop from an intro: from the frame most like the still to the end, its wrap a slow dissolve
+  theme-vid build-loop <intro> <loop>    build a forward loop from an intro: from the frame most like the still to the end, its wrap a slow dissolve; a <loop> named *-slowN.mp4 plays N times slower
   theme-vid intro|loop [enable|disable|toggle|status]  turn intros or loops on or off on this Mac; status exits 0 when on
   theme-vid prune [--dry-run]            remove every video theme that is neither starred nor active, with its cached still and clips; sync skips it from then on
   theme-vid restore                      forget every pruned theme, so the next sync brings them all back
@@ -391,11 +391,11 @@ def thumbs(path, fps=4):
     return [raw[i : i + size] for i in range(0, len(raw) - size + 1, size)]
 
 
-def loop_window(intro):
+def loop_window(intro, seam=SEAM):
     """Where the loop starts and how long the intro runs: the earliest frame about as close to the final still as any, leaving room for the seam and some motion."""
     length = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", intro], capture_output=True, text=True).stdout or 0)
     frames = thumbs(intro)
-    room = [i for i in range(len(frames)) if i / 4 <= length - 2 * SEAM - 1.5]
+    room = [i for i in range(len(frames)) if i / 4 <= length - 2 * seam - 1.5]
     if not room or not length:
         return 0.0, length
     distance = [sum(abs(a - b) for a, b in zip(frames[i], frames[-1], strict=True)) for i in room]
@@ -414,18 +414,38 @@ def build_loop(intro, loop):
         if os.path.isfile(loop) or not os.path.isfile(intro):
             os.remove(part)
             return
+        slow = re.search(r"-slow([2-9])\.mp4$", loop)
+        factor = int(slow.group(1)) if slow else 1
+        seam = SEAM * factor
+        source = intro
+        if factor > 1:
+            source = os.path.join(os.path.dirname(loop), os.path.basename(loop).split(".")[0] + ".slowing.mp4")
+            rate = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate", "-of", "csv=p=0", intro], capture_output=True, text=True).stdout.strip() or "24"
+            # Motion-compensated in-between frames keep the slowed clip as sharp as the original, where frame blending ghosts.
+            r = subprocess.run(
+                ["nice", "-n", "10", "ffmpeg", "-v", "error", "-y", "-threads", "2", "-i", intro, "-vf", f"setpts={factor}*PTS,minterpolate=fps={rate}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1"]
+                + ["-c:v", "libx264", "-preset", "veryfast", "-crf", "10", "-threads", "4", "-x264-params", "rc-lookahead=10:sync-lookahead=0", "-an", "-f", "mp4", source],
+                capture_output=True,
+            )
+            if r.returncode != 0:
+                for f in (source, part):
+                    if os.path.exists(f):
+                        os.remove(f)
+                return
         try:
-            start, length = loop_window(intro)
+            start, length = loop_window(source, seam)
         except (FileNotFoundError, ValueError):
             os.remove(part)
+            if source != intro:
+                os.remove(source)
             return
         span = length - start
         # The tail comes from its own read and the body plays through in order, so ffmpeg never queues seconds of 4K frames.
-        inputs = ["-threads", "2", "-ss", str(start + span - SEAM), "-t", str(SEAM), "-i", intro, "-threads", "2", "-ss", str(start), "-t", str(span - SEAM), "-i", intro]
+        inputs = ["-threads", "2", "-ss", str(start + span - seam), "-t", str(seam), "-i", source, "-threads", "2", "-ss", str(start), "-t", str(span - seam), "-i", source]
         graph = (
             "[0:v]setpts=PTS-STARTPTS[tail];[1:v]setpts=PTS-STARTPTS,split[h][m];"
-            f"[h]trim=end={SEAM},setpts=PTS-STARTPTS[head];[m]trim=start={SEAM},setpts=PTS-STARTPTS[mid];"
-            f"[tail][head]xfade=transition=fade:duration={SEAM}:offset=0[seam];[seam][mid]concat=n=2:v=1,format=yuv420p[v]"
+            f"[h]trim=end={seam},setpts=PTS-STARTPTS[head];[m]trim=start={seam},setpts=PTS-STARTPTS[mid];"
+            f"[tail][head]xfade=transition=fade:duration={seam}:offset=0[seam];[seam][mid]concat=n=2:v=1,format=yuv420p[v]"
         )
         # libx264, not VideoToolbox, whose quality sags toward the end and pops at the wrap; few threads and a short lookahead keep it near 1 GB.
         r = subprocess.run(
@@ -434,6 +454,8 @@ def build_loop(intro, loop):
             + ["-an", "-movflags", "+faststart", "-f", "mp4", part],
             capture_output=True,
         )
+        if source != intro:
+            os.remove(source)
         if r.returncode == 0 and os.path.getsize(part) > 1024:
             os.replace(part, loop)
             # A loop from an older builder is named for its version, so it is never picked again.

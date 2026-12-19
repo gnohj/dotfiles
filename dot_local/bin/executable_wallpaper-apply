@@ -25,12 +25,15 @@ clip_for() {
 
 # A real switch plays the intro and builds a missing loop; any other set only shows a loop already on its way, so the picker preview stays cheap.
 play() {
-  local still=$1 intro=- loop=- next stem
+  local still=$1 intro=- loop=- next stem tag
   [ -x "$player" ] && [ -f "$still" ] || return 1
   if [ "$switch" = 1 ] && [ ! -e "$state/off" ]; then intro=$(clip_for intros "$still") || intro=-; fi
   if [ ! -e "$state/loop-off" ]; then
     stem=${still##*/}
-    next="${still%/*}/loops/${stem%.*}.$built.mp4"
+    tag=$built
+    # A wave reads as an obvious repeat at full speed, so its loop is built at half speed.
+    case "$still" in */kanagawa-dragon/4-undertow.*) tag=$built-slow2 ;; esac
+    next="${still%/*}/loops/${stem%.*}.$tag.mp4"
     if loop=$(clip_for loops "$still"); then
       :
     elif [ -f "$next" ]; then
