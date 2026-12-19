@@ -1,8 +1,7 @@
 #!/bin/bash
-# quick-terminal-bar.sh OWNER [WAIT_SECONDS] - hide sketchybar while OWNER's top-edge panel (Rex, kitty-quick-access, Baby Menu Sidebar) is on screen, so the panel has the top edge to itself; WAIT_SECONDS (default 2) is how long to wait for the panel to appear.
+# quick-terminal-bar.sh OWNER - hide sketchybar while OWNER's quick terminal panel (Rex, kitty-quick-access) is on screen, so the panel has the top edge to itself.
 export PATH="/run/current-system/sw/bin:/opt/homebrew/bin:/usr/bin:/bin:$PATH"
 owner=$1
-wait_seconds=${2:-2}
 watchers="${TMPDIR:-/tmp}/quick-terminal-bar"
 watcher="$watchers.$owner.pid"
 
@@ -19,13 +18,13 @@ restore() {
 trap restore EXIT
 
 sketchybar --bar hidden=on
-osascript -l JavaScript - "$owner" "$wait_seconds" <<'JXA'
+osascript -l JavaScript - "$owner" <<'JXA'
 ObjC.import("CoreGraphics");
-function run([owner, waitSeconds]) {
+function run([owner]) {
   const list = (option, id) => ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(option, id)));
   const find = () => list($.kCGWindowListOptionOnScreenOnly, 0).find((w) => w.kCGWindowOwnerName === owner && w.kCGWindowLayer > 0);
   let id = 0;
-  for (let i = 0; i < waitSeconds * 20 && !id; i++) {
+  for (let i = 0; i < 40 && !id; i++) {
     const panel = find();
     if (panel) id = panel.kCGWindowNumber;
     else delay(0.05);
