@@ -410,3 +410,8 @@ scripts/open-tmux-attach.sh
 # rexpad retired: no longer cloned, patched or rebuilt.
 .local/bin/rexpad
 .local/bin/rexpad-update
+
+# Hand-made themes retired 2026-12-18; the picker keeps generated and video themes.
+.config/colorscheme/list/gnohj-colors.sh
+.config/colorscheme/list/tokyo-night-colors.sh
+.config/colorscheme/list/evergarden-winter-colors.sh
