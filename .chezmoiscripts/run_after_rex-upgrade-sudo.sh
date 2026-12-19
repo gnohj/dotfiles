@@ -30,7 +30,9 @@ case "$1" in
 esac
 conf="$(mktemp)"
 trap 'rm -f "$conf"' EXIT
-printf '[options]\nArchitecture = auto\nRemoteFileSigLevel = Required\n' >"$conf"
+# Only the rex repo is configured, so its dependencies (rex-keyring) resolve and -Sy refreshes nothing else.
+printf '[options]\nArchitecture = auto\nRemoteFileSigLevel = Required\nInclude = /etc/pacman.d/rex.conf\n' >"$conf"
+OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman --config "$conf" -Sy
 # The repo db lists only the newest build; -U by URL still reaches older ones.
 OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman --config "$conf" -U --needed --noconfirm "${server//\$arch/$arch}/rex-$1-$arch.pkg.tar.zst"
 EOF
