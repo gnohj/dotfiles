@@ -26,7 +26,7 @@ if [ -r "$_omp_file" ]; then
   gnohj_color05="${_omp_c_yellow:-${gnohj_color05:-}}"
   gnohj_color06="${_omp_c_orange:-${_omp_c_bright_yellow:-${gnohj_color06:-}}}"
   gnohj_color07="${_omp_c_dark_background:-${gnohj_color07:-}}"
-  gnohj_color08="${_omp_c_lighter_background:-${gnohj_color08:-}}"
+  gnohj_color08="${_omp_c_dark_foreground:-${_omp_c_muted:-${gnohj_color08:-}}}"
   gnohj_color09="${_omp_c_dark_foreground:-${gnohj_color09:-}}"
   gnohj_color10="${_omp_c_background:-${gnohj_color10:-}}"
   gnohj_color11="${_omp_c_red:-${gnohj_color11:-}}"
