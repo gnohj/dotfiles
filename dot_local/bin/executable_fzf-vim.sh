@@ -16,7 +16,7 @@ mode="${FZF_VIM_MODE:-normal}"
 # FZF_VIM_MULTI=1: tab/space mark lines and enter prints every marked one.
 multi_args=(--no-multi)
 normal_binds=()
-normal_label=' NORMAL  j/k  G/g  i→insert  esc→quit '
+normal_label=' NORMAL  j/k  G/g  i or /→search  esc→quit '
 # FZF_VIM_NORMAL_BINDS: newline-separated --bind specs for normal mode only.
 while IFS= read -r spec; do
   [ -n "$spec" ] && normal_binds+=(--bind "$spec")
@@ -24,7 +24,7 @@ done <<<"${FZF_VIM_NORMAL_BINDS:-}"
 if [ "${FZF_VIM_MULTI:-}" = 1 ]; then
   multi_args=(--multi)
   normal_binds+=(--bind 'tab:toggle+down,space:toggle+down')
-  normal_label=' NORMAL  j/k  tab/space mark  i→insert  esc→quit '
+  normal_label=' NORMAL  j/k  tab/space mark  i or /→search  esc→quit '
 fi
 
 # Optional status header, pinned to the top (--header-first). Two opt-in forms;
@@ -93,11 +93,11 @@ while true; do
       --bind 'change:clear-query' \
       "${header_args[@]}" \
       --border-label "$normal_label" \
-      --expect=enter,i,esc,ctrl-c \
+      --expect=enter,i,/,esc,ctrl-c \
       --bind 'j:down,k:up' \
       --bind 'G:last,g:first' \
       --bind 'd:half-page-down,u:half-page-up' \
-      --bind 'enter:accept,i:accept' \
+      --bind 'enter:accept,i:accept,/:accept' \
       ${normal_binds[@]+"${normal_binds[@]}"} \
       --bind 'esc:abort') || fzf_rc=$?
   else
@@ -140,7 +140,7 @@ while true; do
   fi
 
   # Mode transitions
-  if [[ "$mode" == "normal" && "$key" == "i" ]]; then
+  if [[ "$mode" == "normal" && ( "$key" == "i" || "$key" == "/" ) ]]; then
     mode="insert"
     continue
   fi
